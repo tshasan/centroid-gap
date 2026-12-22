@@ -8,7 +8,11 @@
 \usepackage{booktabs}
 \usepackage[labelfont=bf,skip=6pt]{caption}
 \usepackage{flafter}
+\usepackage{longtable}
 \usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
 \usepackage{microtype}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[hidelinks,pdftitle={How Much Can Centroid Routing Cost in IVF Search?},pdfauthor={Taimur Hasan}]{hyperref}
@@ -24,39 +28,40 @@
 
 \DeclareUrlCommand\lean{\urlstyle{tt}}
 \makeatletter\g@addto@macro\UrlBreaks{\do\_}\makeatother
+\setlength{\emergencystretch}{3em}
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\work}{\operatorname{work}}
 \newcommand{\rank}{\operatorname{rank}}
 \newcommand{\leanline}[1]{{\raggedright\noindent\small\textit{Lean:} #1.\par}\smallskip}
 
 \title{How Much Can Centroid Routing Cost in IVF Search?\\[2pt]
-\large Machine-Checked Worst Cases and Measured Headroom}
+\large Machine-Checked Worst Cases, and Why the Probe Count Matters More}
 \author{Taimur Hasan\\\small Independent researcher}
-\date{November 2026\\\small Preprint. Not peer reviewed.}
+\date{Version 1.1, December 2026\\\small Preprint. Not peer reviewed.}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-An inverted-file (IVF) index splits vectors into lists, scores each list by its mean, and scans the best few lists. We ask how much work this can waste. Two balanced indexes with the same number of lists differ in full-recall work by at most $(1+\sqrt{N+1})/2$. On the unit sphere, the unique optimal spherical $k$-means index, routed by its normalized means, costs $(1+\sqrt N)/2$ times the work of the same lists with one representative changed, within $1/(4\sqrt N)$ of this ceiling, and spherical $e$-means training reaches it. In the plane, the unique optimal $k$-means partition can cost $1+\sqrt N/4$ times the work of another equal-size partition, and one bias per list closes the gap. On fixed lists that hold opposite directions, every router with one vector and one bias per list opens at least $(k+3)/4$ lists on average, a bound that is attained. An idealized \texttt{RobustPrune} graph isolates a winner that leads by more than $0.4$ in cosine. All theorems are checked in Lean~4. On two benchmarks of one million vectors each, an oracle did 70\% and 83\% less work than the centroids at 95\% recall@10, while one learned bias per list saved 3--11\%; the larger figures come from a tuner whose defaults were not chosen on held-out data. Most of the headroom comes from using one probe count for every query: stopping each query at its own best point, in centroid order, could save 57--66\%.
+An inverted-file (IVF) index splits vectors into lists, scores each list by its mean, and scans a fixed number of the best lists. We ask how much work this wastes, and where. In the worst case it wastes a lot. Two balanced indexes with the same number of lists differ in full-recall work by at most $(1+\sqrt{N+1})/2$, and on the unit sphere the unique optimal spherical $k$-means index comes within $1/(4\sqrt N)$ of that ceiling; spherical $e$-means training reaches it. In the plane the unique optimal $k$-means partition costs $1+\sqrt N/4$ times an equal-size alternative, and one bias per list closes the gap. On fixed lists that hold opposite directions, no router with one vector and one bias per list opens fewer than $(k+3)/4$ lists on average. On real data, though, most of the waste is in the other decision: how many lists to scan. On seven public benchmarks of one million vectors, with held-out queries, a per-query budget oracle did 52--77\% less work than a fixed probe count at 95\% recall@10, while one learned bias per list saved 6.8--11.7\% on three datasets and nothing on four. Exact stopping cannot close this gap. An exact rule that knows every list's mean, radius and Voronoi cell can be forced to open every list while an oracle opens one, the same $(1+\sqrt N)/2$ ratio, and on the benchmarks exact stops did 233--4,893\% more work. The existing patience heuristic recovers part of it: 6.3--25.5\% less work, or 17.9--20.9\% with the bias. At ten million vectors with 8-bit codes, bias plus patience cut measured search time by 11.8\% at 95\% recall@10. All theorems are checked in Lean~4.
 \end{abstract}
 
 \section{Introduction}
 
-Most vector search engines do not compare a query with every stored vector. An IVF index~\cite{jegou2011pq,douze2024faiss} groups the $N$ stored vectors into $k$ lists, usually by $k$-means, keeps one representative per list (usually the mean, or \emph{centroid}), scores the query against the $k$ representatives, and scans the best $p$ lists. A centroid describes the middle of a list. A query's nearest neighbor often sits at the edge. This paper asks how much work that mismatch can cost, and how much a better router recovers on real data.
+An IVF index~\cite{jegou2011pq,douze2024faiss} partitions $N$ vectors into $k$ lists (usually by $k$-means), scores a query against each list's mean (\emph{centroid}), and scans the top $p$ lists. A centroid summarizes the middle of a list, whereas a query's nearest neighbor often sits at the edge. The same tension appears in graph indexes (\S\ref{sec:prune}), which prune edges using distances between stored points rather than future queries.
 
-The answer has two parts. In the worst case the cost is large and the $k$-means objective does not prevent it. On two public benchmarks there is large headroom, but the routers we tested on fixed lists recover little of it. The common thread is that an index summarizes the data when it is built, by list means or by pruning graph edges with distances between stored points, and a query from elsewhere can see a different order. Section~\ref{sec:prune} shows the same effect in a graph index.
+An IVF search makes two decisions: which lists to open, decided by the centroids, and how many, usually one fixed probe count for every query. In the worst case the first decision is costly, and minimizing the $k$-means loss does not prevent it (\S\S\ref{sec:cosine}--\ref{sec:floor}). On real data the second decision matters more. A per-query budget would save far more than any router we tested on fixed lists, no exact stopping rule can claim that saving, and a simple heuristic claims part of it (\S\S\ref{sec:stopping}--\ref{sec:experiments}). Both failures have one cause: an index summarizes each list when it is built, by its mean or its radius, and a query can see a different order. Appendix~\ref{app:prune} shows the same effect in a graph index.
 
 \paragraph{Contributions.}
 \begin{itemize}
-\item \textbf{A gap for optimal $k$-means (\S\ref{sec:planar}).} A planar family where the unique optimal $k$-means partition (optimal over all partitions) costs $1+\sqrt N/4$ times the work of an equal-size alternative at full recall@1, against a ceiling of $(1+\sqrt{N+1})/2$ for any two balanced partitions with the same number of lists. One bias per list, with the lists unchanged, closes the gap.
-\item \textbf{The gap under cosine search and training (\S\ref{sec:cosine}).} On the unit sphere a winner that leads by more than $0.09$ in cosine still has its list ranked last, a work ratio of $(k+1)/2$, within $1/(4\sqrt N)$ of the ceiling. A spherical variant of $e$-means~\cite{bessa2026emeans} reaches this partition from warm starts, and from random document starts with probability at least $p(k)\to 1/e$.
+\item \textbf{The gap on the sphere (\S\ref{sec:cosine}).} Two balanced indexes with the same number of lists differ in full-recall work by at most $(1+\sqrt{N+1})/2$. On the unit sphere a winner that leads by more than $0.09$ in cosine can still have its list ranked last by the unique optimal spherical $k$-means index, a work ratio of $(1+\sqrt N)/2$, within $1/(4\sqrt N)$ of that ceiling. A spherical variant of $e$-means~\cite{bessa2026emeans} reaches this partition from warm starts, and from random document starts with probability at least $p(k)\to 1/e$.
+\item \textbf{The gap in the plane (\S\ref{sec:planar}).} A planar family where the unique optimal $k$-means partition (optimal over all partitions) costs $1+\sqrt N/4$ times the work of an equal-size alternative at full recall@1. One bias per list, with the lists unchanged, closes the gap.
 \item \textbf{A floor for one vector per fixed list (\S\ref{sec:floor}).} On fixed lists that each hold a direction and its opposite, any router with one vector and one bias per list opens at least $(k+3)/4$ lists on average and needs $\lceil (k+1)/2\rceil$ probes for full recall. Both bounds are attained. Two vectors per list need one probe.
-\item \textbf{A pruning failure (\S\ref{sec:prune}).} In an idealized \texttt{RobustPrune}~\cite{subramanya2019diskann}, $L+3$ points on the sphere isolate a winner with cosine lead above $0.4$ for every $\alpha\in[1,3/2]$, and width-$L$ beam search never finds it.
-\item \textbf{Measurements (\S\ref{sec:experiments}).} On DEEP and Text-to-Image (one million vectors each), an oracle did 70--83\% less work than the centroids at 95\% recall@10. Retrained representatives, several representatives per list, and one bias per list saved at most 11\% of total work, and storing extra copies at most 17\%. Most of the headroom comes from the fixed probe count: per-query stopping in centroid order could save 57--66\%.
+\item \textbf{The price of certainty (\S\ref{sec:stopping}).} The safe bounds are classical, and the ball-only adversary argument behind their instance optimality is folklore. What is not: with exact means, radii and Voronoi cells, the ball bound is still all an exact rule can use, and for every $k\ge3$ there are $k^2$ points in $\R^k$ where every exact rule opens all $k$ lists while an oracle opens one. The ratio is $(1+\sqrt N)/2$, so the routing ceiling is also the price of certainty. A fixed probe count is as far from a per-query budget on balanced lists, and $\Theta(N)$ far on unbalanced ones.
+\item \textbf{Where the work goes (\S\ref{sec:experiments}).} On seven benchmarks of one million vectors, $1{,}024$ lists and three index seeds, with held-out queries, a per-query budget oracle did 52--77\% less work than a fixed probe count at 95\% recall@10. Exact safe stops did 233--4,893\% more. The patience rule of Busolin et al.~\cite{busolin2024earlyexit} did 6.3--25.5\% less, one learned bias per list (\texttt{ivf-tune}) 6.8--11.7\% less on three datasets and nothing on four, and the two together 17.9--20.9\% less on those three. At 10M vectors the two together cut measured search time by 11.8\%.
 \end{itemize}
 
-Every theorem is proved in Lean~4 with Mathlib~\cite{demoura2021lean4,mathlib2020} and uses only Lean's standard axioms (Appendix~\ref{app:lean}). The constructions are worst cases. They show what \emph{can} happen, not how often it does.
+All theorems are verified in Lean~4/Mathlib~\cite{demoura2021lean4,mathlib2020} using only standard axioms (Appendix~\ref{app:lean}). The constructions are worst cases, not typical distributions.
 
 \section{Setup}\label{sec:setup}
 
@@ -78,7 +83,9 @@ A search succeeds at recall@1 if it scans the list holding the query's nearest n
 
 \paragraph{Lower loss can mean worse search.} A four-point example sets the theme. Store $0,4,8,10$ in lists $\{0,4\}$ and $\{8,10\}$ with centers $4$ and $8$. One Lloyd step~\cite{lloyd1982} moves the centers to $2$ and $9$, keeps the lists, and halves the $k$-means loss from $20$ to $10$. The query $23/4$ has nearest neighbor $4$. One probe returns $4$ before the step and $8$ after it (Lean: \lean{LloydExample.query_result}). Minimizing distortion need not serve a downstream decision; this is a small exact case of the point made by Oehler and Gray~\cite{oehler1995}.
 
-\section{Optimal $k$-means can be far from the best index}\label{sec:planar}
+\section{Optimal spherical $k$-means can be nearly the worst index}\label{sec:cosine}
+
+First, a ceiling: how far apart can two balanced indexes with the same number of lists be?
 
 \begin{proposition}[Ceiling]\label{prop:ceiling}
 For balanced lists with $N=kB$, any $p\le k$ and any $t\ge1$,
@@ -95,40 +102,6 @@ k\bigl((1+u)(k+B)-2(k+N)\bigr)=(u-1)k^2-2Nk+(u+1)N=(u-1)(k-u-1)^2\ge0,
 \]
 so $(k+N)/(k+B)\le(1+u)/2$.
 \end{proof}
-
-\begin{theorem}[Planar gap]\label{thm:planar}
-For every $s\ge2$ let $k=2s$ and $N=k^2$. There are $N$ distinct points in $\R^2$, a partition $\mathcal P$ into $k$ lists of $k$ points, and $s$ queries with distinct unique nearest neighbors, such that:
-\begin{enumerate}
-\item $\mathcal P$ minimizes the $k$-means loss over all assignments of the points to $k$ labels and all centers, and every minimizer equals $\mathcal P$ up to relabeling;
-\item under the mean router, each query succeeds at recall@1 if and only if $p\ge s+1$;
-\item exchanging one point between each of $s$ pairs of lists (list sizes unchanged), or keeping $\mathcal P$ and changing $s$ representatives, makes $p=1$ succeed for every query;
-\item all routing scores are distinct, and the work ratio at full recall is
-\[
-\frac{k+(s+1)k}{k+k} = 1+\frac{\sqrt N}{4}.
-\]
-\end{enumerate}
-\end{theorem}
-\leanline{\lean{PlanarGap.strict_optimal}, \lean{PlanarGap.probe_thresholds}, \lean{PlanarGap.distance_counts}, \lean{PlanarGap.total_ratio}}
-
-\begin{proof}[Sketch]
-For each $i<s$ there are two rows of $k$ points: row $A_i$ at height $0$ (its first point, the \emph{tip}, raised to height $2$) and a decoy row $D_i$ at height $1$, shifted right by $L=10k$; different $i$ are $3L$ apart. Any list that mixes two rows contains two points at horizontal distance at least $L-1$, which alone cost more than the whole row partition; this gives (1). Query $q_i$ sits far above the data, so vertical distance dominates. The tip of $A_i$ is its unique nearest neighbor, but the mean of $A_i$ sits at height $2/k$, below every decoy mean at height $1$, which gives (2). The full proof is in Appendix~\ref{app:proofs}.
-\end{proof}
-
-At $N=4{,}096$ this is $2{,}176$ evaluations against $128$. A line version makes the true list rank last for every query in an interval, with ratio $\Theta(N^{1/3})$ (\lean{GapFamily.total_ratio}).
-
-Item~3 shows that a different router fixes the gap without changing the lists. One bias per list is enough:
-
-\begin{theorem}[One bias closes the gap]\label{thm:power}
-On the family of Theorem~\ref{thm:planar}, keeping $\mathcal P$ and its means, there are weights $w$ such that the power router $\|q_i-\mu_l\|^2-w_l$ ranks each query's true list strictly first.
-\end{theorem}
-\leanline{\lean{PlanarGap.exists_power_bias}, \lean{PlanarGap.power_router_one_probe}}
-\begin{proof}[Sketch]
-The decoy lists beat the true lists only through a common height offset. One large weight on all $s$ lower rows removes it, and among lower rows the plain centroid order is already correct (Appendix~\ref{app:proofs}).
-\end{proof}
-
-\paragraph{Caveats.} The queries are built to favor edge points, and they sit far from the data (height about $2.7\times10^{10}$ against a data width of about $6\times10^4$ at $N=4{,}096$). With direct float32 distances none of those 32 queries gets its exact answer; float64, or a float32 score that drops the shared $q_y^2$ term, gets all 32 (\texttt{checks/check\_ivf\_gap.py}).
-
-\section{The gap under cosine search and training}\label{sec:cosine}
 
 Embeddings are often normalized and compared by cosine, and indexes are trained by spherical $k$-means~\cite{dhillon2001}.
 
@@ -167,6 +140,56 @@ If exactly one seed lies in the winner's row and it is not the tip, that seed's 
 \end{proof}
 
 Replaying the pinned CPU trainer for seeds $0$--$99$ at $k=4,8,16$ put the winner's list strictly last $83$, $52$ and $37$ times.
+
+\section{In the plane, optimal $k$-means reaches half the ceiling}\label{sec:planar}
+
+\begin{theorem}[Planar gap]\label{thm:planar}
+For every $s\ge2$ let $k=2s$ and $N=k^2$. There are $N$ distinct points in $\R^2$, a partition $\mathcal P$ into $k$ lists of $k$ points, and $s$ queries with distinct unique nearest neighbors, such that:
+\begin{enumerate}
+\item $\mathcal P$ minimizes the $k$-means loss over all assignments of the points to $k$ labels and all centers, and every minimizer equals $\mathcal P$ up to relabeling;
+\item under the mean router, each query succeeds at recall@1 if and only if $p\ge s+1$;
+\item exchanging one point between each of $s$ pairs of lists (list sizes unchanged), or keeping $\mathcal P$ and changing $s$ representatives, makes $p=1$ succeed for every query;
+\item all routing scores are distinct, and the work ratio at full recall is
+\[
+\frac{k+(s+1)k}{k+k} = 1+\frac{\sqrt N}{4}.
+\]
+\end{enumerate}
+\end{theorem}
+\leanline{\lean{PlanarGap.strict_optimal}, \lean{PlanarGap.probe_thresholds}, \lean{PlanarGap.distance_counts}, \lean{PlanarGap.total_ratio}}
+
+\begin{proof}[Sketch]
+For each $i<s$ there are two rows of $k$ points: row $A_i$ at height $0$ (its first point, the \emph{tip}, raised to height $2$) and a decoy row $D_i$ at height $1$, shifted right by $L=10k$; different $i$ are $3L$ apart. Any list that mixes two rows contains two points at horizontal distance at least $L-1$, which alone cost more than the whole row partition; this gives (1). Query $q_i$ sits far above the data, so vertical distance dominates. The tip of $A_i$ is its unique nearest neighbor, but the mean of $A_i$ sits at height $2/k$, below every decoy mean at height $1$, which gives (2). The full proof is in Appendix~\ref{app:proofs}.
+\end{proof}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.55cm,y=0.9cm,font=\small]
+  \foreach \x in {1,...,7} \fill (\x,0) circle (2pt);
+  \fill[red!70!black] (0,2) circle (2.6pt) node[left] {tip};
+  \foreach \x in {0,...,7} \fill[gray] (\x+10,1) circle (2pt);
+  \draw[thick] (3.5,0.25) +(-.15,-.15) -- +(.15,.15) +(-.15,.15) -- +(.15,-.15);
+  \node[below] at (3.5,-0.15) {row $A_i$, mean at height $2/k$};
+  \draw[thick,gray] (13.5,1) +(-.15,-.15) -- +(.15,.15) +(-.15,.15) -- +(.15,-.15);
+  \node[below,gray] at (13.5,0.85) {decoy row $D_i$, mean at height $1$};
+  \draw[->,thick] (0,2.3) -- (0,3.4) node[above] {query $q_i$, far above};
+  \draw[<->] (0,-0.9) -- node[below] {shift $L=10k$} (10,-0.9);
+\end{tikzpicture}
+\caption{One block of the planar family of Theorem~\ref{thm:planar} (not to scale). The query's nearest neighbor is the raised tip of row $A_i$, but the query is so far above the data that only height matters, and the decoy means sit higher than the mean of $A_i$. The mean router opens all $s$ decoy lists first.}\label{fig:planar}
+\end{figure}
+
+At $N=4{,}096$ this is $2{,}176$ evaluations against $128$. A line version makes the true list rank last for every query in an interval, with ratio $\Theta(N^{1/3})$ (\lean{GapFamily.total_ratio}).
+
+Item~3 shows that a different router fixes the gap without changing the lists. One bias per list is enough:
+
+\begin{theorem}[One bias closes the gap]\label{thm:power}
+On the family of Theorem~\ref{thm:planar}, keeping $\mathcal P$ and its means, there are weights $w$ such that the power router $\|q_i-\mu_l\|^2-w_l$ ranks each query's true list strictly first.
+\end{theorem}
+\leanline{\lean{PlanarGap.exists_power_bias}, \lean{PlanarGap.power_router_one_probe}}
+\begin{proof}[Sketch]
+The decoy lists beat the true lists only through a common height offset. One large weight on all $s$ lower rows removes it, and among lower rows the plain centroid order is already correct (Appendix~\ref{app:proofs}).
+\end{proof}
+
+\paragraph{Caveats.} The queries are built to favor edge points, and they sit far from the data (height about $2.7\times10^{10}$ against a data width of about $6\times10^4$ at $N=4{,}096$). With direct float32 distances none of those 32 queries gets its exact answer; float64, or a float32 score that drops the shared $q_y^2$ term, gets all 32 (\texttt{checks/check\_ivf\_gap.py}).
 
 \section{One vector per fixed list has a floor}\label{sec:floor}
 
@@ -209,7 +232,263 @@ The witness is $r_l=k\sum_{i<l}\sigma_{il}e_i$, $b_l=l$, for any signs $\sigma_{
 
 \paragraph{Caveats.} The floor needs fixed lists that contain opposite directions; $k$-means would not produce them, and the real lists we measured had no such pairs. If the lists may be rebuilt into $2k$ lists, one vector per list also solves this family, at the same storage as two representatives per list. The factor of two between affine and purely linear routers holds on this family only.
 
-\section{Graph pruning can strand a winner}\label{sec:prune}
+\section{Per-query stopping}\label{sec:stopping}
+
+Routing decides \emph{which} lists a query opens; stopping decides \emph{how many}. \S\ref{sec:experiments} measures where the headroom is: at 95\% recall@10 a per-query budget oracle saved 52--77\% of the work on seven benchmarks, while the best routing change on fixed lists saved at most 12\%. This section asks what a stopping rule with a guarantee can recover, and what the guarantee costs.
+
+The summary that fails is the same in both decisions. A list's mean is an $L_2$ summary and can hide an outlier tip. A list's bounding radius $\rho_c=\max_{x\in C_c}\|x-c\|$ is an $L_\infty$ summary and is inflated by an outlier tip even when that tip points away from the query. Neither describes the query.
+
+\paragraph{Rules and exactness.} A stopping rule sees the query $q$, the centroids $c_j$, the radii $\rho_j$, the list sizes, and the points of the lists it has opened. It may open lists in a fixed order or adaptively. It stops at a set $S$ and returns the best opened point, or the best $n$ for top-$n$. It is \emph{exact} if the returned points are the true answer on every database consistent with what it has seen, and its work is $k+\sum_{j\in S}|C_j|$, as in \S\ref{sec:setup}. Write $V_j$ for the Voronoi cell of $c_j$ and $r_{\mathrm{in}}(j)=\tfrac12\min_{i\ne j}\|c_i-c_j\|$.
+
+\begin{proposition}[Safe stopping bounds]\label{prop:bounds}
+Let $x\in C_j$ and let $q$ be any query.
+\begin{enumerate}
+\item $L_2$ ball: $\|q-x\|\ge\|q-c_j\|-\rho_j$.
+\item Inner product: $\langle q,x\rangle\le\langle q,c_j\rangle+\|q\|\,\rho_j$.
+\item Unit sphere: if $\|q\|=\|c_j\|=\|x\|=1$ and $\langle x,c_j\rangle\ge\cos\theta_j$, then
+\[
+\langle q,x\rangle\le\langle q,c_j\rangle\cos\theta_j+\sqrt{1-\langle q,c_j\rangle^2}\,\sqrt{1-\cos^2\theta_j}.
+\]
+\item Voronoi bisector: if $x$ is at least as close to $c_j$ as to $c_i$, then
+\[
+\|q-c_j\|^2-\|q-c_i\|^2\le 2\|c_j-c_i\|\,\|q-x\|.
+\]
+\end{enumerate}
+So if the bound of every unopened list is no better than the best opened score, or than the $n$-th best opened score for top-$n$, the answer is exact.
+\end{proposition}
+\leanline{in \lean{Stopping}: \lean{l2_ball_lower_bound}, \lean{ip_ball_upper_bound}, \lean{spherical_cap_inner_bound}, \lean{voronoi_bisector_lower_bound}, \lean{safe_stop_exact_top1}, \lean{safe_stop_exact_topk}, \lean{safe_stop_ip_top1}, \lean{safe_stop_ip_topk}}
+
+Items (1)--(3) are the classical exact branch-and-bound bounds, for ball trees, cone trees and metric trees~\cite{fukunaga1975,omohundro1989,ciaccia1997mtree,ram2012conetrees}, and item (4) is the order-$k$ Voronoi bound of multi-step search~\cite{seidl1998}. On the unit sphere the naive inner-product ball bound is not tight. With $q=(1,0)$, $c=(4633/7225,5544/7225)$ and $\rho=14/25$, the ball contains $x^\ast=(6887/7225,2184/7225)$, whose score is $\langle q,x^\ast\rangle=6887/7225$, while item~(2) gives $\langle q,c\rangle+\rho=8679/7225>1$ (\texttt{checks/check\_stopping.py}). A cap bound, item~(3), or a cone bound~\cite{ram2012conetrees} recovers the cap maximum, which is why the measurements below apply the Voronoi-bisector or spherical-cap bound to inner product and the bisector bound to $L_2$, and report the naive ball bound separately.
+
+\begin{theorem}[Instance optimality]\label{thm:instance}
+Fix $q$, $k$ nonempty lists of size $m\ge2$, and metadata $c_j\in\R^d$ with $\rho_j\ge0$. Let $\mathcal S$ be a stopping rule that sees only the metadata and the opened lists, and that is required to be exact only on databases where list $j$ has exact mean $c_j$ and lies in $B(c_j,\rho_j)$.
+\begin{enumerate}
+\item If $\mathcal S$ stops with opened set $S$, and some $j\notin S$ has a point $x\in B(c_j,\rho_j)$ with $\|q-x\|<\|q-y\|$ for the best opened point $y$, then $\mathcal S$ is not exact.
+\item Suppose in addition that every point of every list lies in its own Voronoi cell and that $\rho_j\le(m-1)\,r_{\mathrm{in}}(j)$, that is $|C_j|\ge1+\rho_j/r_{\mathrm{in}}(j)$. If $\mathcal S$ also knows this, and stops with $j\notin S$ while $V_j\cap B(c_j,\rho_j)$ meets the open ball of radius $\|q-y\|$ about $q$, then $\mathcal S$ is not exact.
+\end{enumerate}
+So the safe rule is instance optimal: no exact rule, with or without Voronoi cells, can stop before every unopened ball is harmless.
+\end{theorem}
+\leanline{in \lean{Stopping}: \lean{mem_voronoi_of_inscribed_ball}, \lean{exists_list_with_mean_and_point}, \lean{exists_voronoi_list_with_mean_and_point}, \lean{safe_prefix_stop_instance_optimal}, \lean{voronoi_safe_prefix_stop_instance_optimal}}
+
+\begin{proof}[Sketch]
+Keep the opened lists and replace list $j$ by $x,\;c_j-\frac{x-c_j}{m-1},\dots,c_j-\frac{x-c_j}{m-1}$. That list has mean exactly $c_j$, every point in $B(c_j,\rho_j)$, and the opened lists are unchanged, so an exact rule that stops on the original also stops on the modified database. There $x$ is the unique answer and lies in an unopened list. For item~(2) the reflected points are at distance $\|x-c_j\|/(m-1)\le\rho_j/(m-1)\le r_{\mathrm{in}}(j)$ from $c_j$, and $B(c_j,r_{\mathrm{in}}(j))\subseteq V_j$ by the triangle inequality, so the replaced list still has every point in its own cell (Appendix~\ref{app:proofs}).
+\end{proof}
+
+The ball-only half of Theorem~\ref{thm:instance} is the standard branch-and-bound adversary argument, in the style of the instance optimality of threshold algorithms over sorted and random access~\cite{fagin2003}. The exact-mean and Voronoi realization is what makes it hold for IVF metadata.
+
+\begin{theorem}[Fixed probe count versus a per-query budget]\label{thm:oracle}
+Let $k\ge2$ and $N=k^2$, and take the unique optimal spherical $k$-means index of Theorem~\ref{thm:cosine}(1). Call a query \emph{easy} if the retuned rank-1 representatives rank the true list first, and \emph{hard} if the normalized means rank it last.
+\begin{enumerate}
+\item On $k$ balanced lists of size $k$, with $a$ easy and $b\ge1$ hard queries and full recall required, a fixed probe count must open all $k$ lists on a hard query, at work $(a+b)(k+k^2)$, while a per-query oracle spends $k+k$ on easy and $k+k^2$ on hard queries. The ratio is
+\[
+\frac{(a+b)(k+1)}{2a+b(k+1)}=\frac{k+1}{2\alpha+(k+1)(1-\alpha)}
+\]
+for an easy share $\alpha=a/(a+b)$. With $b=1$ it is exactly $((a+1)(k+1))/(2a+k+1)$, and it tends to $(k+1)/2=(1+\sqrt N)/2$ as $\alpha\to1$. At a target recall $r\in(0,1]$ with easy share just below $r$, every fixed budget below $k$ falls short of the target, so the same ratio applies. Balanced lists cannot exceed the ceiling of Proposition~\ref{prop:ceiling}: any two differ by at most $(1+\sqrt{N+1})/2$.
+\item On $k=2$ unbalanced lists of sizes $1$ and $N-1$, a fixed probe count of $2$ costs $N+2$ per query, and the oracle costs $3$ on easy queries and $N+2$ on the one hard query, a ratio $((a+1)(N+2))/(3a+N+2)\to(N+2)/3=\Theta(N)$.
+\end{enumerate}
+\end{theorem}
+\leanline{in \lean{Stopping}: \lean{fixed_vs_oracle_balanced_gap}, \lean{spherical_hard_query_work}, \lean{fixed_vs_oracle_unbalanced_gap}}
+
+\begin{theorem}[The price of certainty]\label{thm:certainty}
+For every $k\ge3$ let $N=k^2$. There are $N$ distinct rational points in $\R^k$, split into $k$ lists of $k$ points with exact means $c_j$, radii $\rho_j$ and every point in its own Voronoi cell, such that for $q=0$:
+\begin{enumerate}
+\item an oracle opens only list $0$, at work $2k$;
+\item every exact stopping rule must open all $k$ lists, at work $k+k^2$, even if it knows the exact means, the radii, the Voronoi membership, that all $N$ points are distinct, and may open lists in any adaptive order;
+\item hence the worst-case work ratio is $(k+1)/2=(1+\sqrt N)/2$, within $1/(4\sqrt N)$ of the ceiling of Proposition~\ref{prop:ceiling}.
+\end{enumerate}
+\end{theorem}
+\leanline{in \lean{Stopping}: \lean{price_of_certainty}, \lean{price_of_certainty_distinct}}
+
+\begin{proof}[Sketch]
+Work in $\R^k$ with $c_0=0$ and $c_j=2e_j$ for $j\ne0$, so distinct centroids are $2$ apart. List $0$ holds $k$ points on the line $\R e_0$: the point $-\rho_0e_0$ and, for $t=1,\dots,k-1$, the point $(11/10+t/(100k))e_0$, where $\rho_0$ is the sum of the $k-1$ positive coefficients. Its mean is $0$, every point lies in $B(0,\rho_0)$, and the smallest norm is $11/10+1/(100k)<6/5$. List $j\ne0$ holds $3.01e_j$ and $k-1$ reflected points. Its mean is $2e_j$, every point lies in $B(2e_j,101/100)$, and every point has norm above $6/5$. So the answer to $q=0$ is the $t=1$ point of list $0$, and one list suffices. Now replace any unopened list $j\ne0$ by a mean-preserving list whose first point is $1.01e_j$: the mean, the radius and the Voronoi membership are unchanged, and that point is the answer. The oracle still opens list $0$, and every exact rule that left $j$ closed was wrong on the modified database. A perturbation of one coordinate makes all $k^2$ points distinct and keeps the two norm ranges apart (Appendix~\ref{app:proofs}).
+\end{proof}
+
+\paragraph{What the price measures.} Theorem~\ref{thm:certainty} says a rule cannot be exact and much cheaper than opening every list on a worst case with the metadata IVF indexes keep, and the ratio is the routing ratio of Proposition~\ref{prop:ceiling}: the two decisions share one ceiling. The measurements in \S\ref{sec:experiments} show the price on real data. With exact means and radii the safe rule scans 44--100\% of the database to certify its answer, 233--4,893\% more work than one fixed probe count; a relaxed radius with one factor tuned on validation queries is still worse than the fixed count on four of seven datasets; the patience rule~\cite{busolin2024earlyexit}, which gives up the certificate and stops after a tuned number of fruitless lists, saves 6.3--25.5\%. This is the high-dimensional behaviour long predicted for radius certificates~\cite{weber1998vafile,beyer1999}.
+
+\section{Experiments}\label{sec:experiments}
+
+\paragraph{Setup.} We build CPU Faiss IVF-Flat indexes with $1{,}024$ lists, from three $k$-means seeds, over seven public benchmarks of one million vectors: Text-to-Image, DEEP, MS Turing and MS SpaceV from the big-ann-benchmarks suite~\cite{simhadri2022bigann}, and SIFT, GloVe-100 and NYTimes-256 from ann-benchmarks. Fit and test queries never overlap; each dataset has 10,000 test queries. \emph{Work} counts all $1{,}024$ routing scores plus the vectors scanned, so it is hardware-independent and not a time. Every rule is compared at exactly the target mean test recall@10, interpolated along its own parameter, and intervals are paired bootstrap 95\% intervals over test queries. Scripts and outputs are in the \texttt{benchmarks} directory of \url{https://github.com/tshasan/ivf-tune}. Appendix~\ref{app:v10} keeps the earlier two-dataset measurements of version~1.0.
+
+\paragraph{One bias per list.} \texttt{ivf-tune} keeps the centroids and adds a learned scalar to each list's score (4 bytes per list, no extra vector work). Table~\ref{tab:heldout} makes every choice of temperature, probe count and bias set on the fit queries. The stopping rules tune on the first 5,000 cached fit queries and report on 10,000 test queries per dataset. The bias is kept only if it improves the fit slice, so on four datasets the fitted rule declines it and keeps the centroids: SpaceV, SIFT, GloVe and NYTimes all report exactly $0.0\%$. On the other three it saves $11.7\%$ (Turing), $7.1\%$ (Text-to-Image) and $6.8\%$ (DEEP) at 95\% recall@10, and $8.3\%$, $2.6\%$ and $6.5\%$ at 99\%. The saving survives single-threaded CPU search ($-9.8\%$ on Text-to-Image, $-5.2\%$ on DEEP, $+0.2\%$ on SIFT) and shrinks under query shift: biases fitted on text queries and applied to 1,993 image queries save $3.0\%$ $[-3.7,-2.3]$ at 95\%. A size-only penalty added to the centroid score, fitted the same way, is $\pm0.5\%$ or smaller everywhere, so the gain is not the list-size correction.
+
+\begin{table}[t]
+\centering
+\caption{Held-out seven-dataset benchmark at $1{,}024$ lists, three index seeds, change in mean work against the fixed centroids at the stated mean recall@10. Bracketed intervals are paired bootstrap 95\% intervals over the test queries at 95\%; $0.0\%$ marks a dataset where the fitted biases were rejected and the centroids are kept.}
+\label{tab:heldout}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Dataset & @0.90 & @0.95 & @0.99 & CPU, 1 thread @0.95\\
+\midrule
+t2i-1M & $-10.1\%$ & $-7.1\%$ $[-8.4,-5.7]$ & $-2.6\%$ & $-9.8\%$\\
+deep-1M & $-5.0\%$ & $-6.8\%$ $[-7.6,-6.1]$ & $-6.5\%$ & $-5.2\%$\\
+turing-1M & $-11.8\%$ & $-11.7\%$ $[-12.6,-10.7]$ & $-8.3\%$ & --\\
+spacev-1M & $0.0\%$ & $0.0\%$ & $0.0\%$ & --\\
+sift-128 & $0.0\%$ & $0.0\%$ & $0.0\%$ & $+0.2\%$\\
+glove-100 & $0.0\%$ & $0.0\%$ & $0.0\%$ & --\\
+nytimes-256 & $0.0\%$ & $0.0\%$ & $0.0\%$ & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Per-query stopping ($1{,}024$ lists).} Table~\ref{tab:stopping} applies five stopping rules per query to the same lists, at the same target recall, with the paired bootstrap of Table~\ref{tab:heldout}. The \emph{budget oracle} keeps the centroid order and gives each query the probe count that minimizes mean work subject to the mean recall target, knowing each query's recall at every probe count. It is a ceiling, not a method. It saves 52.3--77.1\% of the work at 95\% recall@10 and 68.0--80.9\% at 99\%, and it does not reach the target by abandoning hard queries: the share of queries below 50\% recall stays at or below 0.3\% on every dataset at the 95\% and 99\% targets (at most 2.2\% at the 90\% target), with a 10th percentile per-query recall of 0.8 at 95\%.
+
+The exact rules certify their answer, so they are required to reach recall $1.0$. Both variants, opening lists in probe order and skipping lists whose bound is already too weak, and both the ball bound and the Voronoi-bisector or exact spherical-cap bound, fail on all seven datasets: they scan 44--100\% of the database and cost $+233\%$ to $+4{,}893\%$ more work than the fixed probe count. The bounds hold, but on a $1{,}024$-list cell in 96 to 256 dimensions the radius is close to the distance from the query, so almost nothing prunes. Relaxing the radius by one factor is still worse than the fixed probe count on four of the seven datasets (Text-to-Image $+115.3\%$, Turing $+37.5\%$, SpaceV $+21.4\%$, SIFT $+19.1\%$) and better on three (NYTimes $-33.6\%$, DEEP $-3.5\%$, GloVe $-0.8\%$). A normalized score-gap rule was worse still ($+127.2\%$ on NYTimes, $+58.3\%$ on GloVe, $+46.4\%$ on Turing) and we drop it.
+
+The \emph{patience} rule of Busolin et al.~\cite{busolin2024earlyexit}, proposed for clustered dense retrieval and carried to HNSW by Teofili and Lin~\cite{teofili2025patience}, needs no radius and no extra index storage: it stops after $p$ lists with no change in the running top 10, for one integer $p$. We use it as a baseline, not as a contribution. It saves 6.3--25.5\% on all seven datasets at 95\% recall@10 (3.3--22.9\% at 99\%) and never loses. Composed with the bias it is nearly additive wherever the bias applies: Text-to-Image $-19.8\%$ against $-7.1\%$ and $-14.2\%$ alone, DEEP $-20.9\%$ against $-6.8\%$ and $-16.5\%$ ($-25.7\%$ at 99\%), Turing $-17.9\%$ against $-11.7\%$ and $-6.3\%$. Where the bias is declined, the composition reduces to patience. So on these seven datasets a rule with one integer, no guarantee and no extra storage recovers 29--37\% of the budget oracle's saving on the three datasets with a real routing bias, and 22--36\% of it on the other four.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=0.92\linewidth, height=8.4cm,
+  bar width=3.4pt, enlarge y limits=0.07,
+  xmin=-80, xmax=0,
+  xlabel={Change in work at 95\% recall@10 vs.\ a fixed probe count (\%)},
+  symbolic y coords={nytimes-256,glove-100,sift-128,spacev-1M,turing-1M,deep-1M,t2i-1M},
+  ytick=data, y tick label style={font=\small}, x tick label style={font=\small},
+  legend style={font=\small, at={(0.5,1.03)}, anchor=south, legend columns=2, cells={anchor=west}, draw=none},
+  reverse legend,
+]
+\addplot[fill=black!25, draw=black!60] coordinates {(-77.1,nytimes-256) (-71.5,glove-100) (-52.3,sift-128) (-66.4,spacev-1M) (-61.0,turing-1M) (-56.7,deep-1M) (-64.2,t2i-1M)};
+\addplot[fill=black!80, draw=black] coordinates {(-25.1,nytimes-256) (-25.5,glove-100) (-11.3,sift-128) (-14.4,spacev-1M) (-17.9,turing-1M) (-20.9,deep-1M) (-19.8,t2i-1M)};
+\addplot[fill=black!55, draw=black] coordinates {(-25.1,nytimes-256) (-25.5,glove-100) (-11.3,sift-128) (-14.4,spacev-1M) (-6.3,turing-1M) (-16.5,deep-1M) (-14.2,t2i-1M)};
+\addplot[fill=white, draw=black] coordinates {(0,nytimes-256) (0,glove-100) (0,sift-128) (0,spacev-1M) (-11.7,turing-1M) (-6.8,deep-1M) (-7.1,t2i-1M)};
+\legend{Per-query budget oracle (ceiling),Patience $+$ bias,Patience,One bias per list}
+\end{axis}
+\end{tikzpicture}
+\caption{Where the work goes (Tables~\ref{tab:heldout} and~\ref{tab:stopping}; mean of three index seeds). Changing the router on fixed lists saves at most 12\%. A per-query budget would save 52--77\%, and patience claims about a third of that.}\label{fig:work}
+\end{figure}
+
+\paragraph{Equal recall and held-out tuning.} Every rule in Table~\ref{tab:stopping} except the exact ones is read at exactly the target mean test recall, by linear interpolation along its own parameter (probe count, patience, radius factor, gap threshold), as the fixed probe count is; reading each rule at whatever recall its tuned parameter happens to give would mix a recall difference into the work difference. As a deployable check, we also tune each parameter on \texttt{ivf-tune}'s check slice (3,000 fit queries per index seed that were used neither to fit the biases nor to choose among them) and run it once on the test queries. Patience then saves 6.2--28.6\% at 95\% recall@10 at test recall 0.947--0.951, and bias plus patience 17.9--22.9\% on the three bias datasets (\texttt{benchmarks/results/stopping.md} in \texttt{ivf-tune}). Patience is simulated exactly from each list's top-10 scores, so it counts the work a real search does; we did not time it.
+
+\paragraph{Deployment check at 10M vectors.} To see how much of the work saving becomes time, we ran one index at a production scale: the first 10M Text-to-Image vectors, $16{,}384$ lists, one index seed, 10,000 held-out text queries, and real batched Faiss searches followed by exact reranking. \texttt{ivf-tune} kept its biases, saving 9.1\% of the work on its own check queries. With 8-bit scalar codes and 20 reranked candidates, bias plus patience cut work by 21.3\% and measured search time by 11.8\% at 95\% recall@10, and by 22.8\% and 16.4\% at 99\% (12 threads, idle machine, median of five batches of 10,000 queries); the bias alone cut time by 6.1\% at 95\%. At 90\% recall patience was slower than the fixed count, because each step is a separate Faiss call. With 4-bit fast-scan product quantization, which needs about 1,000 reranked candidates to reach 95\% recall@10 on this dataset, the same rules cut work by similar amounts but did not cut time in our implementation: scanning a list is so cheap there that the extra calls cost more than the lists they skip. Capturing that saving would need the stop inside the scan loop.
+
+\begin{table}[t]
+\centering
+\caption{Per-query stopping on the seven held-out benchmarks of Table~\ref{tab:heldout}, $1{,}024$ lists, at 95\% recall@10 (mean of three seeds). Change in mean work against the fixed-centroid rule; oracles are ceilings, not methods. Relaxed and patience columns are read at exactly 95\% mean test recall along their parameter, like the fixed rule. Exact rules are required to reach recall $1.0$; ``exact strong'' adds the Voronoi-bisector or exact spherical-cap bound. ``Patience $+$ bias'' applies patience after the \texttt{ivf-tune} bias.}
+\label{tab:stopping}
+\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Dataset & Fixed & Oracle & Exact ball & Exact strong & Relaxed & Patience & $+$bias\\
+\midrule
+t2i-1M & 33{,}853 & $-64.2\%$ & $+2{,}857\%$ & $+2{,}857\%$ & $+115.3\%$ & $-14.2\%$ & $-19.8\%$\\
+deep-1M & 19{,}793 & $-56.7\%$ & $+4{,}893\%$ & $+4{,}274\%$ & $-3.5\%$ & $-16.5\%$ & $-20.9\%$\\
+turing-1M & 232{,}219 & $-61.0\%$ & $+331\%$ & $+331\%$ & $+37.5\%$ & $-6.3\%$ & $-17.9\%$\\
+spacev-1M & 65{,}514 & $-66.4\%$ & $+1{,}428\%$ & $+1{,}426\%$ & $+21.4\%$ & $-14.4\%$ & $-14.4\%$\\
+sift-128 & 21{,}147 & $-52.3\%$ & $+3{,}440\%$ & $+2{,}306\%$ & $+19.1\%$ & $-11.3\%$ & $-11.3\%$\\
+glove-100 & 105{,}055 & $-71.5\%$ & $+980\%$ & $+980\%$ & $-0.8\%$ & $-25.5\%$ & $-25.5\%$\\
+nytimes-256 & 71{,}841 & $-77.1\%$ & $+236\%$ & $+233\%$ & $-33.6\%$ & $-25.1\%$ & $-25.1\%$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Related work}\label{sec:related}
+
+\paragraph{IVF cost and cluster pruning.} One-probe misses are classical~\cite{manning2008ir}, the $k+N/k$ trade-off at $k=\sqrt N$ appears in cluster pruning~\cite{chierichetti2007,gudmundsson2010}, and distortion-optimal codebooks need not serve downstream decisions~\cite{oehler1995}. Sections~\ref{sec:cosine}--\ref{sec:planar} add certified unique $k$-means optima with balanced lists reaching within $1/(4\sqrt N)$ of the sharp ceiling on the sphere (half in the plane), plus a same-storage router fix.
+
+\paragraph{Learned routing and partitions.} Several works learn to rank the lists of a fixed index~\cite{vecchiato2024,bruch2025}, compare partitions and routers with oracle shard selection~\cite{gottesburen2025}, or train the partition itself, from neighbors among the data~\cite{gupta2022bliss,dong2020} or from query neighbors~\cite{bessa2026auctions,zeng2025lira}. LIRA also learns a per-query prober and measured the centroid-prefix probe overhead directly on SIFT1M~\cite{zeng2025lira}. SOAR stores secondary assignments to reduce misses~\cite{sun2023soar}. Our measurements agree that the oracle headroom is large; they add that on seven benchmarks of one million vectors, the simple routers we tested on fixed lists recovered little of it, while per-query stopping targets most of it (\S\ref{sec:experiments}). We did not test learned probers.
+
+\paragraph{Exact and adaptive stopping.} Exact pruning in vector and metric indexes is classical: branch-and-bound $k$-nearest neighbors~\cite{fukunaga1975}, ball trees~\cite{omohundro1989}, M-trees~\cite{ciaccia1997mtree}, optimal multi-step search~\cite{seidl1998}, and cone trees for maximum inner product~\cite{ram2012conetrees}. The ball-only adversary behind Theorem~\ref{thm:instance} belongs to that tradition, and the definition of instance optimality follows the threshold algorithms of Fagin et al.~\cite{fagin2003}, which is a different model with a different proof. High-dimensional analyses predict that radius certificates save little once distances concentrate~\cite{weber1998vafile,beyer1999}, which is what Table~\ref{tab:stopping} measures. Learned and heuristic termination rules are adaptive and empirical: patience stops once the top-$k$ has not changed for a few lists~\cite{busolin2024earlyexit} or graph steps~\cite{teofili2025patience}, LAET predicts a stopping point~\cite{li2020laet}, Quake estimates recall at query time~\cite{mohoney2025quake}, DARTH takes a declarative recall target~\cite{chatzakis2025darth}, QASP learns a query-adaptive probing policy~\cite{ferhatosmanoglu2026qasp}, and LIRA learns a prober~\cite{zeng2025lira}. The closest prior art to a calibrated rule is probabilistic effort control in metric search, PAC nearest neighbors~\cite{ciaccia2000pac} and probabilistic proximity search~\cite{chavez2003}. We found no source with the exact-mean and Voronoi realization of Theorem~\ref{thm:instance}, the fixed-versus-per-query separation of Theorem~\ref{thm:oracle} on a unique optimal $k$-means index, or the adaptive-order bound of Theorem~\ref{thm:certainty}.
+
+\paragraph{Multiple representatives and power diagrams.} Multi-point cluster summaries are old~\cite{guha1998cure} and have been tested on fixed shards~\cite{bruch2025}. Least-squares assignments with prescribed sizes induce power diagrams~\cite{aurenhammer1998}, making one bias per list the natural scalar extension of centroids; selection-only biases also balance mixture-of-experts routers~\cite{wang2024lossfree}.
+
+\paragraph{One-vector floor.} The proof relies only on cell convexity, akin to linear inseparability of XOR~\cite{minsky1969}. Weller et al.~\cite{weller2026limits} bound top-$k$ representability of single-vector embeddings by dimension (later shown to need at most $2k$~\cite{wang2026r2k}). Our $(k+3)/4$ floor is dimension-independent---it holds in $\R^2$---and arises from scoring fixed lists with one affine function each.
+
+\paragraph{Graph indexes.} Indyk and Xu~\cite{indyk2023} construct worst-case instances for DiskANN, HNSW, and NSG; Daliri et al.~\cite{daliri2026worst} rule out sublinear worst-case greedy search on flat or hierarchical graphs. OOD-DiskANN~\cite{jaiswal2022ood} and RoarGraph~\cite{chen2024roargraph} repair out-of-distribution graph failures using query logs; Theorem~\ref{thm:prune} (Appendix~\ref{app:prune}) gives a minimal exact failure with no query log.
+
+\section{Limitations}\label{sec:limits}
+
+\begin{itemize}
+\item The theorems concern constructed instances. They show what can happen, not how often it does. The planar queries sit far from the data and need float64 or a rearranged score, and the planar gap reaches only half of the ceiling.
+\item The one-vector floor needs fixed lists with opposite directions. The real lists we measured have none, and the floor does not predict the measured savings.
+\item The \texttt{RobustPrune} model is idealized: unlimited degree, full candidate lists, one pass, a fixed start.
+\item The experiments cover seven datasets at $1{,}024$ lists (held-out, three index seeds), all IVF-Flat on CPU and mainly the 95\% recall@10 target. Work counts distance evaluations, not latency; the only timed result is the 10M deployment check, which covers one dataset, one index seed and one desktop CPU, with the stopping rule running outside Faiss's scan loop.
+\item The budget oracles are ceilings; we did not build or compare against a learned stopping rule (LAET, Quake, DARTH or QASP), and patience is an existing heuristic, not ours. The storage fixes of Appendix~\ref{app:v10} were run once, on one index seed.
+\item The stopping analysis is about exact, certainty-preserving stopping, and the measurement baselines are simple: a relaxed radius with one factor, patience with one integer, and a normalized score gap. On the 1M benchmarks patience work is simulated exactly from cached per-list scores and not timed; only the 10M check times it. Calibrated or probabilistic recall guarantees, by conformal prediction or PAC bounds, and learned stopping models are left open, as is the interaction between a per-query budget and compressed codes.
+\item The \texttt{ivf-tune} results are a clean held-out test on seven datasets, but they are small, and on shifted (image) queries they fall to $-3.0\%$. Biases were rejected on four of the seven datasets, so the composition with patience reduces to patience there.
+\end{itemize}
+
+\section*{Acknowledgments}
+This work was done by the author together with AI systems: the coding agents Claude, Codex and Pi, and frontier language models including Neon, Fable, Opus and ChatGPT. They helped develop the proofs, the Lean formalization, the experiments and the text. The author directed the work, checked the results and is responsible for any errors.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\clearpage
+\appendix
+\section{Lean formalization}\label{app:lean}
+
+\paragraph{Checking.} The repository pins Lean and Mathlib v4.24.0. From the project root:
+\begin{verbatim}
+lake exe cache get
+lake build
+lake env lean checks/AuditAxioms.lean
+python3 checks/check_ivf_gap.py
+python3 checks/check_stopping.py
+python3 checks/verify_graph_conic_theorems.py
+\end{verbatim}
+The audit walks every theorem declaration in the project, including private and Lean-generated ones, and fails on any axiom other than \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, or if a cited theorem is missing. On 22 December 2026 its last line was
+\begin{verbatim}
+Audited 1560 theorem declarations (830 generated by Lean, 730 others).
+\end{verbatim}
+An earlier version of the scalar and planar gap modules also built on Lean 4.23.0, 4.25.0 and 4.36.0 (the last after compatibility edits), and the independent Nanoda kernel accepted an export of the two gap results and the ceiling. The Python scripts replay the constructions in exact rational arithmetic. Basic facts about the $k$-means cost and Lloyd's algorithm are also formalized in \texttt{atlas-lean}~\cite{atlaslean}; this development is independent of it.
+
+\paragraph{Modeling choices.} The Lean kernel certifies that each proof establishes its stated theorem; whether the statement matches the claim in the text is a separate question. These are the places where the formal statements fix details that the text leaves informal.
+\begin{itemize}
+\item \emph{Arithmetic.} All geometry is over $\R$. Floating-point rounding is not modeled; the float32 failure of the planar queries (\S\ref{sec:planar}) is measured, not proved.
+\item \emph{Work.} Work counts routing scores plus scanned vectors, read off the actual set of probed lists. Time, memory traffic and compressed codes are not modeled.
+\item \emph{Success.} Recall@1 means the probed lists contain the unique nearest neighbor; the work ratios are at full recall over the stated queries.
+\item \emph{Ties.} Ranks use a query-independent strict total order; the tie-inclusive count scans every tied list. Section~\ref{sec:floor} shows that per-query tie-breaking admits no floor.
+\item \emph{$e$-means.} Theorems~\ref{thm:emeans}--\ref{thm:random} are about a real-arithmetic model of the update in Faiss at a pinned commit, with assignment ties broken by choice. That the model matches the code is checked only by the floating-point replays.
+\item \emph{\texttt{RobustPrune} and beam search.} Pruning has unlimited degree, the full candidate list sorted by distance, and one sequential pass. Beam search is a relation that allows any tie-breaking among equal scores and any top-$L$ selection consistent with the scores, so the result holds for every such implementation.
+\end{itemize}
+
+This paper describes tag \texttt{v1.1.0} of the repository
+\begin{center}\url{https://github.com/tshasan/centroid-gap}\end{center}
+The experiment scripts, raw outputs, an x86-64 replication and the full verification record of the version-1.0 tables are at its tag \texttt{experiments-v1}, and the headroom analysis of Table~\ref{tab:headroom} is in the \texttt{fixes} directory at tag \texttt{experiments-v2}. The seven-dataset benchmark and the stopping suite of Tables~\ref{tab:heldout} and~\ref{tab:stopping} are in the \texttt{benchmarks} directory of \url{https://github.com/tshasan/ivf-tune}.
+
+The repository also contains companion Lean formalizations that this paper does not discuss: \lean{GraphConic.lean} for conic-hull graph and shard navigability, \lean{Lloyd.lean} for the sharp weighted one-dimensional Lloyd ratio, and \lean{IndexRecall.lean} with \lean{TopTwo.lean} for the four-point Lloyd updates. They are part of the axiom audit quoted above.
+
+\paragraph{Where each result is proved.} All names are in namespace \lean{IndexRecall}.
+
+{\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.32\linewidth}>{\raggedright\arraybackslash}p{0.39\linewidth}}
+\toprule
+Result & File & Main declarations\\
+\midrule
+\endfirsthead
+\toprule
+Result & File & Main declarations\\
+\midrule
+\endhead
+Four-point example & \lean{OneProbe.lean} & \lean{LloydExample.update}, \lean{LloydExample.query_result}\\
+Prop.~\ref{prop:ceiling} & \lean{PlanarIVF.lean} & \lean{FlatScan.balanced_work_cap_sharp}, \lean{FlatScan.sharp_cap_gap}\\
+Thm.~\ref{thm:planar} & \lean{PlanarOptimality.lean}, \lean{PlanarIVF.lean} & \lean{PlanarGap.strict_optimal}, \lean{PlanarGap.total_ratio}\\
+Line family & \lean{IVFGap.lean} & \lean{GapFamily.optimal_partition}, \lean{GapFamily.total_ratio}\\
+Thm.~\ref{thm:power} & \lean{PlanarPowerRouter.lean} & \lean{PlanarGap.power_router_one_probe}\\
+Thm.~\ref{thm:cosine} & \lean{SphericalIVF.lean}, \lean{ManyQueryIVF.lean} & \lean{SphericalGap.cosine_gap}, \lean{many_query_ivf_gap}\\
+Thm.~\ref{thm:emeans} & \lean{EMeansTraining.lean} & \lean{SphericalGap.EMeans.emeans_gap}\\
+Thm.~\ref{thm:random} & \lean{EMeansTraining.lean}, \lean{EMeansSeedLimit.lean} & \lean{random_start_last_probability}, \lean{tendsto_seedProbability}\\
+Thms.~\ref{thm:floor}--\ref{thm:tight} & \lean{OneVectorImpossibility.lean} & \lean{affine_sum_tieRank_ge}, \lean{affine_min_fullRecall_budget}\\
+Per-query ties & \lean{OneVectorImpossibility.lean} & \lean{zero_router_perQuery_ties}\\
+Planar floor & \lean{OneVectorCircle.lean} & \lean{circle_affine_vs_twoTip}, \lean{circle_witness_sum_tieRank_eq}\\
+Thm.~\ref{thm:prune} & \lean{RobustPruneFailure.lean} & \lean{winner_symNeighbors_eq_pStar}, \lean{beam_search_robustPrune_failure}\\
+\midrule
+Prop.~\ref{prop:bounds} & \lean{Stopping.lean} & \lean{safe_stop_exact_top1}, \lean{safe_stop_ip_top1}, \lean{spherical_cap_inner_bound}, \lean{voronoi_bisector_lower_bound}\\
+Thm.~\ref{thm:instance} & \lean{Stopping.lean} & \lean{safe_prefix_stop_instance_optimal}, \lean{voronoi_safe_prefix_stop_instance_optimal}\\
+Realization lemmas & \lean{Stopping.lean} & \lean{exists_list_with_mean_and_point}, \lean{exists_voronoi_list_with_mean_and_point}\\
+Thm.~\ref{thm:oracle} & \lean{Stopping.lean} & \lean{fixed_vs_oracle_balanced_gap}, \lean{spherical_hard_query_work}, \lean{fixed_vs_oracle_unbalanced_gap}\\
+Thm.~\ref{thm:certainty} & \lean{Stopping.lean} & \lean{price_of_certainty}, \lean{price_of_certainty_distinct}\\
+\bottomrule
+\end{longtable}}
+
+\section{Beyond IVF: graph pruning can strand a winner}\label{app:prune}\label{sec:prune}
+
+The same effect appears in graph indexes, which prune edges using distances between stored points rather than future queries. This result is not needed for the rest of the paper.
 
 Graph indexes such as DiskANN (Vamana)~\cite{subramanya2019diskann} and HNSW~\cite{malkov2020hnsw} walk a neighbor graph toward the query. DiskANN's \texttt{RobustPrune} keeps a node's edge list small: going through candidates from nearest to farthest, it drops a candidate $v$ of node $u$ when a kept neighbor $p$ satisfies $\alpha\|p-v\|\le\|u-v\|$.
 
@@ -228,9 +507,11 @@ The start and $L$ decoys lie on a short rational arc whose scores rise toward th
 
 Pruning uses distances between stored points, while a query from outside the data sees a different order. Indyk and Xu~\cite{indyk2023} prove that slow-preprocessing DiskANN returns an $\bigl(\tfrac{\alpha+1}{\alpha-1}+\varepsilon\bigr)$-approximate nearest neighbor in bounded doubling dimension, and Gollapudi et al.~\cite{gollapudi2025sort} improve the factor to $\alpha/(\alpha-1)$, at least $3$ for $\alpha\le3/2$. Theorem~\ref{thm:prune} is consistent with both: $w$ is at distance $\sqrt{8/7}$ from $q$ and no unit vector is farther than $2$, so every returned point is within a factor $1.9$ of the optimum.
 
-\section{Experiments}\label{sec:experiments}
+\section{Version 1.0 measurements}\label{app:v10}
 
-\paragraph{Setup.} We built CPU Faiss~1.12.0 IVF-Flat indexes with $1{,}000$ lists over the first one million vectors of two public benchmarks~\cite{simhadri2022bigann}: DEEP~\cite{babenko2016deep} (96-dimensional image descriptors, image queries, squared Euclidean distance) and Yandex Text-to-Image (200-dimensional image embeddings, text queries, inner product). Text-to-Image queries come from a different distribution than its data. Clustering used two restarts and 20 iterations. Exact neighbors came from exhaustive float32 search. We removed query--database overlaps, repeated queries, and queries whose first/second or tenth/eleventh scores were within $10^{-5}$, leaving 2,988 validation and 4,977 test queries on DEEP and 2,977 and 4,962 on Text-to-Image, plus separate training queries. Work counts all 1,000 routing scores plus every scanned vector, so it is a hardware-independent count, not latency. Every comparison uses the same lists. Table~\ref{tab:oracle} and the $e$-means runs used an Apple Silicon build; the router tests used an x86-64 rebuild of the same recipe. Intervals are paired bootstrap 95\% intervals over test queries. Scripts and raw outputs are archived at tags \texttt{experiments-v1} and, for Table~\ref{tab:headroom}, \texttt{experiments-v2} of the repository.
+\paragraph{Setup.} We build CPU Faiss~1.12.0 IVF-Flat indexes ($k=1{,}000$ lists, 2 restarts, 20 iterations) over the first 1M vectors of two benchmarks~\cite{simhadri2022bigann}: DEEP~\cite{babenko2016deep} (96-d image descriptors, squared Euclidean) and Yandex Text-to-Image (200-d image embeddings, text queries, inner product; out-of-distribution queries). Exact neighbors come from exhaustive float32 search. Removing overlaps, duplicates, and near-ties ($<10^{-5}$) leaves 2,988 validation / 4,977 test queries on DEEP and 2,977 / 4,962 on Text-to-Image, plus separate training queries. Work counts all 1,000 routing scores plus scanned vectors (hardware-independent, not latency). All routers share the same lists. Table~\ref{tab:oracle} and $e$-means runs use an Apple Silicon build; router and headroom tests use an x86-64 rebuild. Intervals are paired bootstrap 95\% CIs over test queries. Scripts and outputs are archived at tags \texttt{experiments-v1} and \texttt{experiments-v2}.
+
+These are the version~1.0 measurements, kept as measured: two datasets, $1{,}000$ lists, and the routers and storage fixes we tried on fixed lists. They use a different setting from \S\ref{sec:experiments} and are not mixed with it. Their main finding, that most of the headroom is in the probe count, is what \S\ref{sec:experiments} measures on seven datasets.
 
 \paragraph{Oracle headroom.} Table~\ref{tab:oracle} uses the smallest fixed probe count reaching 95\% on the test queries, chosen separately for each router. On Text-to-Image the oracle needed 6 lists where the centroids needed 34. The list holding the true first neighbor ranked second at the median on both datasets; its 95th and 99th percentile ranks were 14 and 40 on DEEP and 30 and 100 on Text-to-Image. Probe counts chosen on validation slipped on test: the centroid setting that cleared 95\% recall@10 on Text-to-Image validation (32 probes) reached 94.60\% on test.
 
@@ -256,7 +537,7 @@ Text-to-Image & 95\% recall@10 & 34 & 6 & 34{,}529 & 5{,}774 & 83.3\%\\
 \begin{itemize}
 \item \emph{Retrained single vectors.} Representatives fitted to about 16,000 labeled training queries (shrunk query means and regularized softmax fits) did not help. On Text-to-Image validation kept the original centroids; the best alternative did 3.5\% more work on test on the Apple Silicon build and 0.7\% more on the x86-64 rebuild. On DEEP validation chose a shrunk query-mean router, which did 0.3\% more work on test.
 \item \emph{Several representatives per list.} Scoring each list by its best of $m\in\{2,4,8\}$ representatives cut Text-to-Image probes from 35 to 28 at $m=8$, but the extra scores cost more than the scans saved. The best arm on test did 0.8\% less work at whole probe counts, but more than the centroids on validation; every arm did more work on DEEP. The median participation ratio $(\sum_i\lambda_i)^2/\sum_i\lambda_i^2$ of a list's covariance eigenvalues was 38.8 on DEEP and 36.9 on Text-to-Image, so the lists spread over many directions.
-\item \emph{One bias per list.} The router keeps the centroids and adds a learned scalar per list (4~KB in total, no extra vector work), fitted by softmax cross-entropy on the lists holding each training query's top 10. \texttt{ivf\_tune} fits on 50,000 queries with a loss that charges each list its size, picks the temperature on held-out queries, and picks the probe count with a one-sided confidence margin.
+\item \emph{One bias per list.} The router keeps the centroids and adds a learned scalar per list (4~KB in total, no extra vector work), fitted by softmax cross-entropy on the lists holding each training query's top 10. \texttt{ivf-tune} fits on 50,000 queries with a loss that charges each list its size, picks the temperature on held-out queries, and picks the probe count with a one-sided confidence margin.
 \end{itemize}
 
 \begin{table}[t]
@@ -269,17 +550,17 @@ Router & DEEP & Text-to-Image & Image shift\\
 \midrule
 Halved centroids (score against $c/2$) & $-1.8\%$ $[-3.7,+0.3]$ & -- & --\\
 One bias, softmax fit & $-3.5\%$ $[-5.2,-1.4]$ & $-4.4\%$ $[-7.3,-2.0]$ & $-0.7\%$ $[-3.5,+1.7]$\\
-\texttt{ivf\_tune}, index seed 2026 & $-6.0\%$ $[-7.6,-4.3]$ & $-8.7\%$ $[-10.9,-6.5]$ & $-1.2\%$ $[-3.5,+0.9]$\\
-\texttt{ivf\_tune}, index seed 2027 & $-6.6\%$ $[-8.3,-5.0]$ & $-11.1\%$ $[-13.6,-8.6]$ & $-2.8\%$ $[-5.8,-0.4]$\\
+\texttt{ivf-tune}, index seed 2026 & $-6.0\%$ $[-7.6,-4.3]$ & $-8.7\%$ $[-10.9,-6.5]$ & $-1.2\%$ $[-3.5,+0.9]$\\
+\texttt{ivf-tune}, index seed 2027 & $-6.6\%$ $[-8.3,-5.0]$ & $-11.1\%$ $[-13.6,-8.6]$ & $-2.8\%$ $[-5.8,-0.4]$\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-At whole probe counts \texttt{ivf\_tune} saved 6.7\% and 7.3\% (seed 2026) and 2.2\% and 6.6\% (seed 2027) on DEEP and Text-to-Image. With seed-2026 probe counts, batch time per query (CPU Faiss, 6 threads) fell by 6.1\% and 5.8\%. \textbf{Caveat:} the logs that fixed \texttt{ivf\_tune}'s default temperature grid printed test results, so its rows are not a clean held-out test of that choice. The softmax-fit row is a single run on one index seed.
+At whole probe counts \texttt{ivf-tune} saved 6.7\% and 7.3\% (seed 2026) and 2.2\% and 6.6\% (seed 2027) on DEEP and Text-to-Image. With seed-2026 probe counts, batch time per query (CPU Faiss, 6 threads) fell by 6.1\% and 5.8\%. \textbf{Caveat:} these rows use the tuner version of version~1.0, and the logs that fixed its default temperature grid printed test results, so they are not a clean held-out test of that choice. Table~\ref{tab:heldout} replaces them with the clean held-out seven-dataset benchmark of the current version. The softmax-fit row is a single run on one index seed.
 
 \paragraph{Rebuilding the lists.} Five passes of $e$-means~\cite{bessa2026emeans} (our spherical variant on Text-to-Image) gave work similar to 25 Lloyd passes at 95\% recall@10 at whole probe counts (median of three seeds: 18,229 against 18,950 on DEEP, 34,150 against 34,564 on Text-to-Image) and fitted the centroids 3.5 to 3.9 times faster. The oracle still needed 6 probes on every rebuilt index.
 
-\paragraph{Where the headroom is.} Table~\ref{tab:headroom} splits the gap on the x86-64 rebuild, at whole probe counts on the test queries. The \emph{budget oracle} keeps the centroid order and gives each query its own probe count, chosen to minimize mean work subject to mean recall@10 of 95\%. It knows each query's recall at every probe count, so it is a ceiling, not a method. It does not reach the target by abandoning hard queries: the share of queries below 50\% recall fell from 0.4\% to 0.2\% on DEEP and from 0.7\% to 0.4\% on Text-to-Image. It recovers 82\% and 78\% of the routing oracle's saving. Most of the gap therefore comes from serving every query with one probe count: the true list ranks second at the median but 14 and 30 at the 95th percentile. Per-query stopping is an active line of work: learned termination~\cite{li2020laet}, recall estimated at query time in Quake~\cite{mohoney2025quake}, declarative recall targets in DARTH~\cite{chatzakis2025darth}, and query-adaptive probing policies~\cite{ferhatosmanoglu2026qasp}. Table~\ref{tab:headroom} measures how much of the routing oracle's headroom such methods can reach on fixed lists. A rule that stops once no unprobed list can beat the current tenth-best score, using each list's radius scaled by a factor tuned on validation, captured little of this headroom. Storage fixes keep the lists and add copies. SOAR~\cite{sun2023soar} gives every vector a second list. The query-guided variant copies each training neighbor that a training query's top 8 lists missed into that query's best list, keeping the most-voted copies; its 123,118 (DEEP) and 122,480 (Text-to-Image) training queries are disjoint from the test queries.
+\paragraph{Where the headroom is.} Table~\ref{tab:headroom} decomposes the gap on the x86-64 rebuild (whole probes, test queries). The \emph{budget oracle} keeps centroid order and picks each query's own probe count to minimize mean work at 95\% mean recall@10 (a ceiling, not a method). It does not sacrifice hard queries: the share below 50\% recall drops from 0.4\% to 0.2\% on DEEP and 0.7\% to 0.4\% on Text-to-Image. It recovers 82\% and 78\% of the routing oracle's saving, showing that most headroom comes from using one fixed probe count for every query. Per-query stopping is actively studied via learned termination~\cite{li2020laet}, online recall estimation (Quake~\cite{mohoney2025quake}), declarative targets (DARTH~\cite{chatzakis2025darth}), and query-adaptive probing~\cite{ferhatosmanoglu2026qasp}. A simple radius stopping rule (stop once no unprobed list can beat the tenth-best score using validation-scaled list radii) captured little of this headroom. Storage fixes add duplicate assignments: SOAR~\cite{sun2023soar} assigns every vector a second list, while a query-guided variant copies missed training neighbors (from $\approx$123k disjoint training queries) into the query's top list, keeping the most-voted copies.
 
 \begin{table}[t]
 \centering
@@ -301,94 +582,7 @@ Query-guided copies & 1.15 & 19{,}224 ($-3.5\%$) & 1.21 & 29{,}412 ($-17.1\%$)\\
 \end{tabular}
 \end{table}
 
-\section{Related work}\label{sec:related}
-
-\paragraph{IVF cost and cluster pruning.} The one-probe miss is a textbook example~\cite{manning2008ir}, and the $k+N/k$ cost with its minimum at $k=\sqrt N$ appears in earlier cluster-pruning work~\cite{chierichetti2007,gudmundsson2010}. That distortion-optimal codebooks need not serve a downstream task is classical~\cite{oehler1995}. What \S\S\ref{sec:planar}--\ref{sec:cosine} add is a certified unique $k$-means optimum with exactly balanced lists whose gap is within $1/(4\sqrt N)$ of the sharp ceiling on the sphere and half of it in the plane, together with a same-storage router fix. We did not find this combination in the sources we checked.
-
-\paragraph{Learned routing and partitions.} Several works learn to rank the lists of a fixed index~\cite{vecchiato2024,bruch2025}, compare partitions and routers with oracle shard selection~\cite{gottesburen2025}, or train the partition itself, from neighbors among the data~\cite{gupta2022bliss,dong2020} or from query neighbors~\cite{bessa2026auctions,zeng2025lira}. LIRA also learns a per-query prober and measured the centroid-prefix probe overhead directly on SIFT1M~\cite{zeng2025lira}. SOAR stores secondary assignments to reduce misses~\cite{sun2023soar}. Our measurements agree that the oracle headroom is large; they add that on two benchmarks of one million vectors, the simple routers we tested on fixed lists recovered little of it, while per-query stopping~\cite{li2020laet,mohoney2025quake,chatzakis2025darth,ferhatosmanoglu2026qasp} targets most of it (\S\ref{sec:experiments}). We did not test learned probers.
-
-\paragraph{Several representatives and power diagrams.} Representing a cluster by several points is old~\cite{guha1998cure}, and multiple-representative routers have been evaluated on fixed shards~\cite{bruch2025}. Least-squares assignments with prescribed cluster sizes are induced by power diagrams~\cite{aurenhammer1998}, which makes one bias per list the natural one-scalar extension of centroid routing. A per-expert bias used only for selection also balances load in mixture-of-experts routers~\cite{wang2024lossfree}.
-
-\paragraph{The one-vector floor.} The argument uses only the convexity of the cells of an affine router, in the spirit of the classical fact that one linear threshold cannot compute XOR~\cite{minsky1969}. Weller et al.~\cite{weller2026limits} bound which top-$k$ sets single-vector embeddings can return in terms of dimension, and later work argues that dimension $2k$ suffices~\cite{wang2026r2k}. Our floor is of a different kind: it holds in every dimension, including the plane, and comes from scoring fixed lists with one vector and one bias each. We did not find the counting bound $(k+3)/4$, its tightness, or the matching fixed-budget bound stated elsewhere.
-
-\paragraph{Graph indexes.} Indyk and Xu~\cite{indyk2023} build worst-case instances for DiskANN, HNSW and NSG and prove the guarantee discussed in \S\ref{sec:prune}. Daliri et al.~\cite{daliri2026worst} show that no greedy search on a flat or hierarchical graph reaches sublinear query time in the worst case, even for large approximation factors. OOD-DiskANN~\cite{jaiswal2022ood} and RoarGraph~\cite{chen2024roargraph} document graph failures on out-of-distribution queries and use query samples to repair them. Theorem~\ref{thm:prune} is an exact small instance of that failure with no query log.
-
-\section{Limitations}\label{sec:limits}
-
-\begin{itemize}
-\item The theorems concern constructed instances. They show what can happen, not how often it does. The planar queries sit far from the data and need float64 or a rearranged score, and the planar gap reaches only half of the ceiling.
-\item The one-vector floor needs fixed lists with opposite directions. The real lists we measured have none, and the floor does not predict the measured savings.
-\item The \texttt{RobustPrune} model is idealized: unlimited degree, full candidate lists, one pass, a fixed start.
-\item The experiments cover two datasets, one million vectors each, IVF-Flat on CPU, one or two index seeds, and mainly the 95\% recall@10 target. Work counts distance evaluations, not latency.
-\item The budget oracle in Table~\ref{tab:headroom} is a ceiling; we did not build a learned stopping rule. The storage fixes were run once, on one index seed.
-\item The \texttt{ivf\_tune} results are not a clean held-out test of its default settings, and on shifted (image) queries the savings were small, with two of three intervals including zero.
-\end{itemize}
-
-\section*{Acknowledgments}
-This work was done by the author together with AI systems: the coding agents Claude, Codex and Pi, and frontier language models including Neon, Fable, Opus and ChatGPT. They helped develop the proofs, the Lean formalization, the experiments and the text. The author directed the work, checked the results and is responsible for any errors.
-
-\bibliographystyle{plainnat}
-\bibliography{refs}
-
-\clearpage
-\appendix
-\section{Lean formalization}\label{app:lean}
-
-\paragraph{Checking.} The repository pins Lean and Mathlib v4.24.0. From the project root:
-\begin{verbatim}
-lake exe cache get
-lake build
-lake env lean checks/AuditAxioms.lean
-python3 checks/check_ivf_gap.py
-python3 checks/verify_graph_conic_theorems.py
-\end{verbatim}
-The audit walks every theorem declaration in the project, including private and Lean-generated ones, and fails on any axiom other than \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, or if a cited theorem is missing. On 26 November 2026 its last line was
-\begin{verbatim}
-Audited 1328 theorem declarations (735 generated by Lean, 593 others).
-\end{verbatim}
-An earlier version of the scalar and planar gap modules also built on Lean 4.23.0, 4.25.0 and 4.36.0 (the last after compatibility edits), and the independent Nanoda kernel accepted an export of the two gap results and the ceiling. The Python scripts replay the constructions in exact rational arithmetic. Basic facts about the $k$-means cost and Lloyd's algorithm are also formalized in \texttt{atlas-lean}~\cite{atlaslean}; this development is independent of it.
-
-\paragraph{Modeling choices.} The Lean kernel certifies that each proof establishes its stated theorem; whether the statement matches the claim in the text is a separate question. These are the places where the formal statements fix details that the text leaves informal.
-\begin{itemize}
-\item \emph{Arithmetic.} All geometry is over $\R$. Floating-point rounding is not modeled; the float32 failure of the planar queries (\S\ref{sec:planar}) is measured, not proved.
-\item \emph{Work.} Work counts routing scores plus scanned vectors, read off the actual set of probed lists. Time, memory traffic and compressed codes are not modeled.
-\item \emph{Success.} Recall@1 means the probed lists contain the unique nearest neighbor; the work ratios are at full recall over the stated queries.
-\item \emph{Ties.} Ranks use a query-independent strict total order; the tie-inclusive count scans every tied list. Section~\ref{sec:floor} shows that per-query tie-breaking admits no floor.
-\item \emph{$e$-means.} Theorems~\ref{thm:emeans}--\ref{thm:random} are about a real-arithmetic model of the update in Faiss at a pinned commit, with assignment ties broken by choice. That the model matches the code is checked only by the floating-point replays.
-\item \emph{\texttt{RobustPrune} and beam search.} Pruning has unlimited degree, the full candidate list sorted by distance, and one sequential pass. Beam search is a relation that allows any tie-breaking among equal scores and any top-$L$ selection consistent with the scores, so the result holds for every such implementation.
-\end{itemize}
-
-\clearpage
-\paragraph{Where each result is proved.} All names are in namespace \lean{IndexRecall}.
-
-\begin{center}
-\small
-\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{>{\raggedright\arraybackslash}p{0.20\linewidth}>{\raggedright\arraybackslash}p{0.31\linewidth}>{\raggedright\arraybackslash}p{0.39\linewidth}}
-\toprule
-Result & File & Main declarations\\
-\midrule
-Four-point example & \lean{OneProbe.lean} & \lean{LloydExample.update}, \lean{LloydExample.query_result}\\
-Prop.~\ref{prop:ceiling} & \lean{PlanarIVF.lean} & \lean{FlatScan.balanced_work_cap_sharp}, \lean{FlatScan.sharp_cap_gap}\\
-Thm.~\ref{thm:planar} & \lean{PlanarOptimality.lean}, \lean{PlanarIVF.lean} & \lean{PlanarGap.strict_optimal}, \lean{PlanarGap.total_ratio}\\
-Line family & \lean{IVFGap.lean} & \lean{GapFamily.optimal_partition}, \lean{GapFamily.total_ratio}\\
-Thm.~\ref{thm:power} & \lean{PlanarPowerRouter.lean} & \lean{PlanarGap.power_router_one_probe}\\
-Thm.~\ref{thm:cosine} & \lean{SphericalIVF.lean}, \lean{ManyQueryIVF.lean} & \lean{SphericalGap.cosine_gap}, \lean{many_query_ivf_gap}\\
-Thm.~\ref{thm:emeans} & \lean{EMeansTraining.lean} & \lean{SphericalGap.EMeans.emeans_gap}\\
-Thm.~\ref{thm:random} & \lean{EMeansTraining.lean}, \lean{EMeansSeedLimit.lean} & \lean{random_start_last_probability}, \lean{tendsto_seedProbability}\\
-Thms.~\ref{thm:floor}--\ref{thm:tight} & \lean{OneVectorImpossibility.lean} & \lean{affine_sum_tieRank_ge}, \lean{affine_min_fullRecall_budget}\\
-Per-query ties & \lean{OneVectorImpossibility.lean} & \lean{zero_router_perQuery_ties}\\
-Planar floor & \lean{OneVectorCircle.lean} & \lean{circle_affine_vs_twoTip}, \lean{circle_witness_sum_tieRank_eq}\\
-Thm.~\ref{thm:prune} & \lean{RobustPruneFailure.lean} & \lean{winner_symNeighbors_eq_pStar}, \lean{beam_search_robustPrune_failure}\\
-\bottomrule
-\end{tabular}
-\end{center}
-
-This paper describes tag \texttt{v1.0} of the repository
-\begin{center}\url{https://github.com/tshasan/centroid-gap}\end{center}
-The experiment scripts, raw outputs, an x86-64 replication and the full verification record are at its tag \texttt{experiments-v1}, and the headroom analysis of Table~\ref{tab:headroom} is in the \texttt{fixes} directory at tag \texttt{experiments-v2}.
-
-\section{Proofs of Theorems 2--9}\label{app:proofs}
+\section{Proofs of the theorems and propositions}\label{app:proofs}
 
 Lean checks each statement in full. These proofs follow the Lean developments and give the argument in readable form; constants that are only verified numerically here are checked exactly in the cited files.
 
@@ -509,5 +703,66 @@ gives $\alpha^2\|c(b)-w\|^2<\|u-w\|^2$, so $c(b)$ prunes $w$. In both cases $w$ 
 \emph{The decoy chain.} From $c(t_j)$, the nearest candidate is $c(t_{j+1})$: points farther along the arc are farther, the point $c(t_{j-1})$ at the same parameter gap has a smaller denominator in $\|c(a)-c(b)\|^2$ and is farther, and $p^\ast$ and $w$ are much farther. So $c(t_{j+1})$ is processed first and kept.
 
 \emph{Beam search.} Start from $c(t_0)$ with width $L$. By induction over steps, the beam stays inside the arc and $p^\ast$, the visited set stays inside the arc, and every visited decoy stays in the beam. Expanding an arc point adds only arc points and possibly $p^\ast$ to the pool, never $w$. Whenever $p^\ast$ is in the beam and unvisited, the beam also holds an unvisited arc point, which scores higher: otherwise all $L$ decoys and $p^\ast$ would be in a beam of size $L$. So $p^\ast$ is never expanded and $w$ is never reached. Each step adds a new vertex to the visited set, so every run terminates, and at termination the beam is exactly the $L$ decoys and every arc point has been visited.
+
+\subsection{Proposition~\ref{prop:bounds} (safe stopping bounds)}
+
+\emph{(1)} $\|q-c_j\|\le\|q-x\|+\|x-c_j\|\le\|q-x\|+\rho_j$ by the triangle inequality.
+\emph{(2)} $\langle q,x\rangle=\langle q,c_j\rangle+\langle q,x-c_j\rangle\le\langle q,c_j\rangle+\|q\|\,\|x-c_j\|\le\langle q,c_j\rangle+\|q\|\,\rho_j$.
+\emph{(3)} Put $a=\langle q,c_j\rangle$, $t=\langle x,c_j\rangle\ge\cos\theta_j$, and decompose $q=ac_j+q_\perp$, $x=tc_j+x_\perp$. Both remainders are orthogonal to $c_j$, with $\|q_\perp\|^2=1-a^2$ and $\|x_\perp\|^2=1-t^2$, so
+\[
+\langle q,x\rangle=at+\langle q_\perp,x_\perp\rangle\le at+\sqrt{1-a^2}\sqrt{1-t^2}.
+\]
+With $-1\le a\le\cos\theta_j\le t\le1$, the scalar inequality $a\sqrt{1-u^2}\le\sqrt{1-a^2}\,u$ for $-1\le a\le u\le1$ (\lean{sqrt_one_sub_sq_mul_le}), applied at $u=t$ and at $u=\cos\theta_j$, shows that the right side is at most its value at $t=\cos\theta_j$.
+\emph{(4)} Expanding,
+\[
+\|x-c_j\|^2-\|x-c_i\|^2=\bigl(\|q-c_j\|^2-\|q-c_i\|^2\bigr)+2\langle x-q,\,c_i-c_j\rangle .
+\]
+The left side is at most $0$, so $\|q-c_j\|^2-\|q-c_i\|^2\le2\langle q-x,c_i-c_j\rangle\le2\|q-x\|\,\|c_i-c_j\|$.
+
+\emph{Stopping.} Let $\tau$ be $\|q-y\|$ for the best opened point $y$, or the $n$-th best opened score for top-$n$. An unopened point $x$ of list $j$ has $\|q-x\|\ge$ the bound of item~(1), or score at most the bound of items~(2)--(4), and that bound is at most $\tau$ by hypothesis. So no unopened point beats $\tau$, and the opened points below $\tau$ are exactly the global ones.
+
+\subsection{Theorem~\ref{thm:instance} (instance optimality)}
+
+\emph{Realization.} For a prescribed centre $c$, point $x$ and size $m\ge2$, set $L_0=x$ and $L_t=c-\frac{x-c}{m-1}$ for $t\ge1$. Then $\sum_tL_t=x+(m-1)\bigl(c-\frac{x-c}{m-1}\bigr)=mc$, so the mean is exactly $c$, and $\|L_t-c\|=\|x-c\|/(m-1)$ for $t\ge1$, so every point lies in $B(c,\rho)$ whenever $\|x-c\|\le\rho$.
+
+\emph{(1)} Let a rule stop at $S$ on a database $D$, with $j\notin S$, a point $x\in B(c_j,\rho_j)$, and the best opened point $y$, where $\|q-x\|<\|q-y\|$. Let $D'$ agree with $D$ on the opened lists and have list $j$ equal to the realization above. Then $D'$ has the same metadata and the same opened lists, so the rule also stops at $S$ on $D'$. Exactness on $D'$ needs an opened point at distance at most $\|q-x\|$ from $q$, and every opened point is at distance at least $\|q-y\|>\|q-x\|$. Contradiction.
+
+\emph{(2)} Now suppose every list lies in its own Voronoi cell and $\rho_j\le(m-1)r_{\mathrm{in}}(j)$. The reflected points have $\|L_t-c_j\|=\|x-c_j\|/(m-1)\le\rho_j/(m-1)\le r_{\mathrm{in}}(j)$. If $\|x-c_j\|\le r_{\mathrm{in}}(j)$ then, for $i\ne j$,
+\[
+\|x-c_j\|\le r_{\mathrm{in}}(j)\le\|c_i-c_j\|-r_{\mathrm{in}}(j)\le\|c_i-x\|,
+\]
+because $2r_{\mathrm{in}}(j)\le\|c_i-c_j\|$ and $\|c_i-c_j\|\le\|c_i-x\|+\|x-c_j\|$. So the inscribed ball $B(c_j,r_{\mathrm{in}}(j))$ lies in $V_j$, and the reflected points are in $V_j$. The prescribed point $x$ is in $V_j\cap B(c_j,\rho_j)$ by hypothesis, so the replaced list still has exact mean $c_j$, stays in the ball, and keeps every point in its own cell. The metadata a Voronoi-aware rule is promised is unchanged, so the argument of (1) applies again.
+
+\subsection{Theorem~\ref{thm:oracle} (fixed probe count versus a per-query budget)}
+
+\emph{Work.} On $k$ lists of size $k$ a search scores $k$ centroids and scans $k$ points per opened list, so opening all lists costs $k+k^2$ and opening one costs $k+k$. With $a$ easy and $b$ hard queries the fixed budget $k$ costs $(a+b)(k+k^2)$ and the oracle $a(k+k)+b(k+k^2)$, so the ratio is
+\[
+\frac{(a+b)\,k\,(k+1)}{2ak+b\,k\,(k+1)}=\frac{(a+b)(k+1)}{2a+b(k+1)} .
+\]
+With $N=k^2$, $(k+1)/2=(1+\sqrt N)/2$ (\lean{balanced_separation_one_add_sqrt}), and Proposition~\ref{prop:ceiling} caps any two balanced indexes at $(1+\sqrt{N+1})/2$. In terms of the easy share $\alpha=a/(a+b)$ the ratio is $(k+1)/(2\alpha+(k+1)(1-\alpha))$, which is at most $(k+1)/2$ and tends to it as $\alpha\to1$ (\lean{balanced_ratio_eq}, \lean{balanced_ratio_hard_one}, \lean{balanced_separation_eps}). For a target recall $r$, take the easy share just below $r$ and let the number of queries grow: a fixed budget below $k$ answers only the easy queries and so falls short of $r$, while the ratio follows the closed form above and approaches $(k+1)/2$ with $r$.
+
+\emph{The hard queries.} Theorem~\ref{thm:cosine}(1) gives $k$ balanced lists of $k$ unit vectors whose normalized means rank the true list last, and whose retuned rank-1 representatives rank it first. So one probe is not enough for full recall with the means and one suffices with the representatives, and the two routers score the same $k$ representatives: only the number of opened lists differs (\lean{spherical_hard_query_work}, which turns the two scans into \lean{FlatScan.work}).
+
+\emph{Unbalanced.} For lists of sizes $1$ and $N-1$, a fixed budget of $2$ scores two centroids and scans $N$ points, so it costs $N+2$ per query. The oracle scans only the singleton list on an easy query, at $2+1=3$, and both lists on the hard one, at $N+2$. With $a$ easy and one hard query the ratio is $(a+1)(N+2)/(3a+N+2)\to(N+2)/3$.
+
+\subsection{Theorem~\ref{thm:certainty} (the price of certainty)}
+
+\emph{Centroids and list $0$.} Let $e_0,\dots,e_{k-1}$ be an orthonormal basis of $\R^k$, $u=e_0$, $c_0=0$, and $c_j=2e_j$ for $j\ne0$, so distinct centroids are $2$ apart. Let
+\[
+\rho_0=\sum_{s\ne0}\Bigl(\frac{11}{10}+\frac{s}{100k}\Bigr),
+\qquad
+C_0=\{-\rho_0u\}\cup\Bigl\{\Bigl(\frac{11}{10}+\frac{t}{100k}\Bigr)u:\ 1\le t<k\Bigr\}.
+\]
+The $k$ coefficients sum to $0$, so the mean is $c_0$; each has absolute value at most $\rho_0$, so $C_0\subseteq B(0,\rho_0)$; and the smallest norm is $11/10+1/(100k)<6/5$ because $1/(100k)\le1/300$ for $k\ge3$. Every point of $C_0$ is in $V_0$: for $x=au$ and $j\ne0$ we have $\|x-c_j\|^2=a^2+4>a^2=\|x\|^2$.
+
+\emph{Lists $j\ne0$.} Take the realization of Theorem~\ref{thm:instance} with $c_j=2e_j$, $x=3.01e_j$, $m=k$, $\rho=101/100$ and $r_{\mathrm{in}}=1$; it applies because $\|x-c_j\|=101/100\le k-1$, and $3.01e_j$ is in $V_j$ since $\|3.01e_j-2e_i\|^2=3.01^2+4>0.99^2$ for $i\ne0,j$ and $\|3.01e_j\|=3.01>0.99$. So $C_j$ has exact mean $2e_j$, lies in $B(2e_j,101/100)$, and lies in $V_j$. Its other points are $(2-\frac{101}{100(k-1)})e_j$, and every point of $C_j$ has norm above $2-\frac{101}{200}>6/5$.
+
+\emph{(1)} The point $(11/10+1/(100k))e_0\in C_0$ has norm below $6/5$, and every point of every other list has norm above $6/5$. It is therefore the unique nearest neighbor of $q=0$, and opening list $0$ costs $k+k$.
+
+\emph{(2)} Fix $j\ne0$ and replace $C_j$ by the mean-preserving list with $1.01e_j$ in slot $0$ and $k-1$ reflected points. Its mean is $2e_j$, its points are in $B(2e_j,101/100)$, and all of them are in $V_j$: for $1.01e_j$, $\|1.01e_j-2e_i\|^2=1.01^2+4>0.99^2$ and $\|1.01e_j\|=1.01>0.99$; the reflected points are at distance at most $1.01/(k-1)\le1/2<r_{\mathrm{in}}(j)$. So the metadata is unchanged. Now $1.01e_j$ has norm $1.01$, while every point of $C_0$ has norm at least $11/10$ and every point of the other lists has norm above $6/5$, so $1.01e_j$ is the unique answer and lies in the unopened list $j$. If a rule stopped with $0\notin S$ it was already wrong on the original database, whose answer is in list $0$; if $0\in S$, every opened point is at distance more than $1.01$ from $q$ and the rule is wrong on the modified one. Hence $S$ must be all $k$ lists.
+
+\emph{(3)} The ratio is $(k+k^2)/(2k)=(k+1)/2$, which is $(1+\sqrt N)/2$ for $N=k^2$. The ceiling is $(1+\sqrt{N+1})/2$, and $\sqrt{N+1}-\sqrt N=1/(\sqrt{N+1}+\sqrt N)<1/(2\sqrt N)$, so the ratio is within $1/(4\sqrt N)$ of it.
+
+\emph{Distinctness.} Add $\delta_t=(t-k/2)/(100k)$ times $u$ to the point of slot $t\ne0$ of every list $j\ne0$, and leave slot $0$ unperturbed; the $\delta_t$ sum to $0$, so the means stay $2e_j$, and $|\delta_t|\le1/200$ keeps every norm above $6/5$ and separates the reflected points of a list. Points of different lists differ in their $e_j$ coordinate, and the points of list $0$ already differ in theirs. The adversarial list uses the same perturbation with slot $0$ still at $1.01e_j$. This is \lean{price_of_certainty_distinct}. All coordinates in both versions are rational.
 
 \end{document}

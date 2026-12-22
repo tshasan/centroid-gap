@@ -20,6 +20,10 @@
           default = pkgs.mkShell {
             packages = [ pkgs.elan pkgs.uv pkgs.git py ];
           };
+          # nix develop .#paper, then: cd paper && latexmk -pdf main.tex
+          paper = pkgs.mkShell {
+            packages = [ (pkgs.texliveMedium.withPackages (ps: [ ps.pgfplots ])) ];
+          };
         });
     };
 }

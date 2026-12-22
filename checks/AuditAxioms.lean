@@ -76,7 +76,25 @@ run_cmd do
       `IndexRecall.RobustPruneFailure.winner_symNeighbors_eq_pStar,
       `IndexRecall.RobustPruneFailure.beamStep_visited_card_lt,
       `IndexRecall.OneVectorImpossibility.zero_router_perQuery_ties,
-      `IndexRecall.FlatScan.balanced_work_cap_sharp, `IndexRecall.FlatScan.sharp_cap_gap] do
+      `IndexRecall.FlatScan.balanced_work_cap_sharp, `IndexRecall.FlatScan.sharp_cap_gap,
+      `IndexRecall.Stopping.l2_ball_lower_bound,
+      `IndexRecall.Stopping.ip_ball_upper_bound,
+      `IndexRecall.Stopping.spherical_cap_inner_bound,
+      `IndexRecall.Stopping.voronoi_bisector_lower_bound,
+      `IndexRecall.Stopping.safe_stop_exact_top1,
+      `IndexRecall.Stopping.safe_stop_exact_topk,
+      `IndexRecall.Stopping.safe_stop_ip_top1,
+      `IndexRecall.Stopping.safe_stop_ip_topk,
+      `IndexRecall.Stopping.mem_voronoi_of_inscribed_ball,
+      `IndexRecall.Stopping.exists_list_with_mean_and_point,
+      `IndexRecall.Stopping.exists_voronoi_list_with_mean_and_point,
+      `IndexRecall.Stopping.safe_prefix_stop_instance_optimal,
+      `IndexRecall.Stopping.voronoi_safe_prefix_stop_instance_optimal,
+      `IndexRecall.Stopping.fixed_vs_oracle_balanced_gap,
+      `IndexRecall.Stopping.spherical_hard_query_work,
+      `IndexRecall.Stopping.fixed_vs_oracle_unbalanced_gap,
+      `IndexRecall.Stopping.price_of_certainty,
+      `IndexRecall.Stopping.price_of_certainty_distinct] do
     unless declarations.any (fun d => d.2.1 == expected) do
       throwError m!"expected proof missing from audit: {expected}"
   for (module, name, isAxiom) in declarations do

@@ -10,6 +10,7 @@ import IndexRecall.PlanarIVF
 import IndexRecall.PlanarPowerRouter
 import IndexRecall.RobustPruneFailure
 import IndexRecall.Round
+import IndexRecall.Stopping
 import IndexRecall.TopTwo
 import Mathlib.Order.Interval.Set.LinearOrder
 import Mathlib.Tactic.NormNum

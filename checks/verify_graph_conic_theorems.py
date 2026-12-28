@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the graph-pruning and micro-shard theorems (paper, Section 6).
+"""Check the graph-pruning and micro-shard theorems (see REFERENCE.md).
 
 A1: exact rational RobustPrune isolation and width-L beam-search failure, L = 1..32.
 A2: the explicit Farkas witness that conic-hull pruning keeps the edge (d_L, w).
@@ -177,13 +177,13 @@ def verify_theorem_a1():
         decoys = [curve(Fraction(j + 1, 500 * L)) for j in range(L)]
         pts = [u, p, w] + decoys
         assert len(set(pts)) == L + 3
-        # Margin check: w leads every other point by > 2/5 along q = (0, 0, 1)
+        # Margin: w leads every other point by more than 2/5 along q = (0, 0, 1).
         for v in [u, p] + decoys:
             assert dot(w, q) - dot(v, q) > Fraction(2, 5)
         for alpha in alphas:
             adj = robust_prune_exact(pts, alpha * alpha)
             sym = symmetrize(adj)
-            # w has ONLY p* as a neighbor (both directed and undirected!)
+            # In the symmetrized graph, w's only neighbor is p*.
             assert sym[2] == {1}, f"L={L}, alpha={alpha}: sym[w]={sym[2]}"
             beam, visited = beam_search_mips(pts, sym, start=0, q=q, width=L)
             assert 2 not in beam and 2 not in visited
@@ -193,40 +193,15 @@ def verify_theorem_a1():
 
 
 def verify_theorem_a2_on_instance():
-    """Verify Conic-Hull pruning keeps edge (u, w) on Theorem A1 instance (explicit dual witness)."""
+    """Verify that conic-hull pruning keeps the edge (d_L, w) on the Theorem A1 instance (explicit dual witness)."""
     u = curve(Fraction(0))
     p = (Fraction(16, 29), Fraction(24, 29), Fraction(-3, 29))
     w = (Fraction(-2, 7), Fraction(6, 7), Fraction(3, 7))
-    # For q_sep = (-1, 0, 4):
-    # Check <p - u, q_sep> and <d_j - u, q_sep> vs <w - u, q_sep>?
-    # Even simpler: on S^2, take q = (0, 0, 1) with L=0 (just {u, p, w}):
-    #   <p - u, q> = -3/29 < 0, while <w - u, q> = 3/7 > 0 -> w - u NOT in cone({p - u})!
-    # With decoys d_j = c(t_j), t_j <= 1/500:
-    # Take q_sep = (10, 0, 1):
-    #   <d_j - u, q_sep> = 10*(-74 t^2)/(1+37t^2) + 12 t/(1+37t^2) -> wait, for tiny t that's > 0!
-    #   Wait: d_j has x = 1 - O(t^2), y = 2t, z = 12t, so tangent is (0, 2, 12).
-    #   Pick q_sep perpendicular to (0, 2, 12) with positive inner product on (w - u)!
-    #   Take q_sep = (0, -6, 1)! Check:
-    #     <d_j - u, (0, -6, 1)> = (-12 t + 12 t)/(1 + 37 t^2) = 0 !!
-    #     <p - u, (0, -6, 1)>   = -144/29 - 3/29 = -147/29 < 0 !!
-    #     <w - u, (0, -6, 1)>   = -36/7 + 3/7 = -33/7 < 0 ... flip sign? No, check (-1, -6, 1)!
-    #   Let's use the actual separating normal: q_sep = (-2, -6, 1):
-    #     <d_j - u, (-2, -6, 1)> = (-2*(-74 t^2) - 12t + 12t)/(1+37t^2) = +148 t^2 > 0... flip!
-    #   Use q_sep = (-5, -6, 1) no, (5, -6, 1):
-    #     <d_j - u, (5, -6, 1)> = (-370 t^2)/(1+37t^2) <= 0  for ALL t!
-    #     <p - u, (5, -6, 1)>   = 5*(-13/29) - 144/29 - 3/29 = -212/29 < 0!
-    #     <w - u, (5, -6, 1)>   = 5*(-9/7) - 36/7 + 3/7 < 0 -> wait, w has y=6/7, z=3/7 so -6y+z = -33/7 < 0!
-    #   Check exact separating query for w vs {u, p, d_j}:
-    #     We know <w, q> > <v, q> for all v != w when q = (0, 0, 1) -> then <w - u, q> = 3/7 > 0,
-    #     while <d_j - u, q> = 12 t_j / (1 + 37 t_j^2) > 0!
-    #     AHA! So at u, d_j IS strictly improving along q = (0, 0, 1)!
-    #     Where is the bottleneck? At d_L (the highest decoy)!
-    #     At d_L, EVERY other decoy d_j (j < L), u, and p has STRICTLY SMALLER z than d_L!
-    #     So for q = (0, 0, 1):
-    #       <v - d_L, q> < 0  for ALL v in {u, p, d_1, ..., d_{L-1}},
-    #       while <w - d_L, q> > 2/5 > 0!!
-    #     THEREFORE, by Farkas' Lemma, w - d_L CANNOT lie in cone({v - d_L : v != w, d_L})!
-    #     So Conic-Hull Pruning MUST keep the direct edge (d_L, w) for EVERY L >= 1!
+    # Separating direction q = (0, 0, 1) at the highest decoy d_L: every other
+    # decoy, u and p has strictly smaller z than d_L, so <v - d_L, q> < 0 for
+    # all v in {u, p, d_1, ..., d_{L-1}}, while <w - d_L, q> > 2/5. By Farkas'
+    # lemma, w - d_L is not in cone({v - d_L : v != w, d_L}), so conic-hull
+    # pruning keeps the edge (d_L, w) for every L >= 1.
     for L in [1, 4, 16]:
         decoys = [curve(Fraction(j + 1, 500 * L)) for j in range(L)]
         d_L = decoys[-1]

@@ -1,0 +1,43 @@
+name: Build paper
+
+# Reusable: called by check.yml (with the staleness check) and pages.yml.
+on:
+  workflow_call:
+    inputs:
+      check-stale:
+        description: "Fail if the committed paper/main.pdf is older than its sources"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  paper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      # Cheap check: the PDF must be committed no earlier than the last change to its sources.
+      - name: Committed PDF is not older than its sources
+        if: inputs.check-stale
+        run: |
+          pdf=$(git log -1 --format=%ct -- paper/main.pdf)
+          src=$(git log -1 --format=%ct -- paper/main.tex paper/refs.bib)
+          if [ "$pdf" -lt "$src" ]; then
+            echo "::error file=paper/main.pdf::paper/main.pdf is older than paper/main.tex or paper/refs.bib. Rebuild it (see paper/README.md) and commit it."
+            exit 1
+          fi
+
+      - uses: xu-cheng/latex-action@e2f99d4b3685b0da93f97e1b86ad8fab81105098 # 3.3.0
+        with:
+          root_file: main.tex
+          working_directory: paper
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: paper
+          path: paper/main.pdf

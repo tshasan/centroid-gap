@@ -1,14 +1,27 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below. It has not been peer reviewed."
-title: "How Much Can Centroid Routing Cost in IVF Search? Machine-Checked Worst Cases, and Why the Probe Count Matters More"
+# Keep both titles in step with \title in paper/main.tex.
+title: "The Price of Exactness in IVF Search: Exact Early Termination Can Cost a Full Scan"
+abstract: "Lean 4 proofs, exact-arithmetic checks, paper source and interactive demo for worst cases of centroid routing and per-query stopping in inverted-file (IVF) vector search."
 authors:
   - family-names: Hasan
     given-names: Taimur
 type: software
 version: 1.1.0
-license: Apache-2.0
-repository-code: "https://github.com/tshasan/centroid-gap"
+# Set to the date of the commit that carries the v1.1.0 tag.
 date-released: 2026-12-22
+license: Apache-2.0
+url: "https://tshasan.github.io/centroid-gap/"
+repository-code: "https://github.com/tshasan/centroid-gap"
+# Uncomment after the Zenodo release of v1.1.0 (concept DOI first, version DOI second).
+# doi: 10.5281/zenodo.XXXXXXX
+# identifiers:
+#   - type: doi
+#     value: 10.5281/zenodo.XXXXXXX
+#     description: "Concept DOI (all versions)"
+#   - type: doi
+#     value: 10.5281/zenodo.YYYYYYY
+#     description: "Version 1.1.0"
 keywords:
   - vector search
   - inverted file index
@@ -18,9 +31,13 @@ keywords:
   - early termination
 preferred-citation:
   type: article
-  title: "How Much Can Centroid Routing Cost in IVF Search? Machine-Checked Worst Cases, and Why the Probe Count Matters More"
+  status: preprint
+  title: "The Price of Exactness in IVF Search: Exact Early Termination Can Cost a Full Scan"
   authors:
     - family-names: Hasan
       given-names: Taimur
   year: 2026
-  notes: "Preprint. Not peer reviewed."
+  month: 12
+  url: "https://tshasan.github.io/centroid-gap/paper/main.pdf"
+  repository-code: "https://github.com/tshasan/centroid-gap"
+  notes: "Preprint, version 1.1. Not peer reviewed."

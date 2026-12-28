@@ -489,14 +489,18 @@ def build_positive_list(k, target):
 def build_adversarial_list(k, target):
     """Replace list ``target`` and insert ``(101/100) e_target``.
 
-    The replacement keeps the exact mean ``2 e_target``, stays in the target
-    Voronoi cell, has radius at most ``101/100``, and contains a point that
-    beats every point of list zero.
+    The replacement keeps the exact mean ``2 e_target`` and the *attained*
+    radius ``101/100`` (the point ``(301/100) e_target`` stays), stays in the
+    target Voronoi cell, and contains a point that beats every point of list
+    zero.  This is the construction of ``Stopping.price_of_certainty_exact``:
+    ``1.01 e``, ``3.01 e`` and ``k - 2`` balancing points ``(2 - 0.02/(k-2)) e``
+    separated along a perpendicular axis by coefficients that sum to zero.
     """
     perpendicular = 2 if target == 1 else 1
     intruder = sparse_axis(k, target, Fraction(101, 100))
-    offset = Fraction(99, 100 * (k - 1))
-    count = k - 1
+    keeper = sparse_axis(k, target, Fraction(301, 100))
+    offset = -Fraction(2, 100 * (k - 2))
+    count = k - 2
     coefficients = [Fraction(index) - Fraction(count - 1, 2) for index in range(count)]
     assert len(set(coefficients)) == count
     assert sum(coefficients) == 0
@@ -506,7 +510,7 @@ def build_adversarial_list(k, target):
     step = Fraction(1, 100)
     while step * step * largest * largest > slack / 2:
         step /= 2
-    points = [intruder] + [
+    points = [intruder, keeper] + [
         sparse_add(
             sparse_axis(k, target, Fraction(2) + offset),
             sparse_axis(k, perpendicular, step * coefficient),
@@ -565,10 +569,11 @@ def check_price_of_certainty(k):
         replacement = build_adversarial_list(k, target)
         assert len({sparse_key(point) for point in replacement}) == k
         assert sparse_mean(replacement) == centroids[target]
-        assert all(
-            sparse_distance_squared(point, centroids[target]) <= radius * radius
-            for point in replacement
-        )
+        replacement_distances = [
+            sparse_distance_squared(point, centroids[target]) for point in replacement
+        ]
+        # Exact radius: the maximum distance is attained, not only bounded.
+        assert max(replacement_distances) == radius * radius
         assert all(
             sparse_distance_squared(point, centroids[target])
             < sparse_distance_squared(point, other)

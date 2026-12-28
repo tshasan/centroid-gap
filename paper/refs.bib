@@ -340,9 +340,13 @@
   archivePrefix = {arXiv}
 }
 
-@misc{chatzakis2025darth,
+% UNVERIFIED volume/number/pages: the authors' PDF gives Proc. ACM Manag. Data 3(4) (SIGMOD), 2025; arXiv says SIGMOD 2026. Confirm via DOI.
+@article{chatzakis2025darth,
   author        = {Chatzakis, Manos and Papakonstantinou, Yannis and Palpanas, Themis},
   title         = {{DARTH}: Declarative Recall Through Early Termination for Approximate Nearest Neighbor Search},
+  journal       = {Proc. ACM Manag. Data},
+  volume        = {3},
+  number        = {4},
   year          = {2025},
   eprint        = {2505.19001},
   archivePrefix = {arXiv}
@@ -480,4 +484,157 @@
   title     = {Patience in Proximity: A Simple Early Termination Strategy for {HNSW} Graph Traversal in Approximate k-Nearest Neighbor Search},
   booktitle = {Advances in Information Retrieval (ECIR)},
   year      = {2025}
+}
+
+% VERIFIED 2026-12-25 at https://arxiv.org/abs/2603.08001 (v1 9 Mar 2026; v4 27 Nov 2026)
+@misc{olausson2026amortized,
+  author        = {Olausson, Theo X. and Monteiro, Jo{\~a}o and Klein, Michal and Cuturi, Marco},
+  title         = {Amortizing Maximum Inner Product Search with Learned Support Functions},
+  year          = {2026},
+  eprint        = {2603.08001},
+  archivePrefix = {arXiv}
+}
+
+% VERIFIED 2026-12-25 at https://arxiv.org/abs/2611.02508 (2 Nov 2026)
+@misc{park2026attentionindex,
+  author        = {Park, Jeongmin Brian and Hwu, Wen-mei},
+  title         = {{AttentionIndex}: Accelerating Learned Sparse Attention with a Causal Inverted-File Index},
+  year          = {2026},
+  eprint        = {2611.02508},
+  archivePrefix = {arXiv}
+}
+
+% VERIFIED 2026-12-25 at https://arxiv.org/abs/2611.22065 (17 Nov 2026)
+@misc{assylbekov2026emeans,
+  author        = {Assylbekov, Zhenisbek},
+  title         = {Two Counterexamples for e-means},
+  year          = {2026},
+  eprint        = {2611.22065},
+  archivePrefix = {arXiv}
+}
+
+% VERIFIED 2026-12-25 at https://arxiv.org/abs/2602.22214 (the page lists 3 Dec 2025 against a 2602 identifier; check the listing date before final)
+@misc{calin2026prefiltering,
+  author        = {Calin, Teodor-Ioan},
+  title         = {Adaptive Prefiltering for High-Dimensional Similarity Search: A Frequency-Aware Approach},
+  year          = {2026},
+  eprint        = {2602.22214},
+  archivePrefix = {arXiv}
+}
+
+% PARTLY VERIFIED: title/authors from the author-hosted PDF metadata; formatted for The VLDB Journal.
+% TODO: HAL identifier and date need confirmation (no hal.science landing page found). Do not invent; add the HAL id once confirmed.
+% VERIFIED 2026-12-27: listed as a March 2026 preprint, HAL hal-05566027, on the first author's page
+% https://mchatzakis.github.io/declarative-recall/ ; no arXiv version found. PDF from the last author's page.
+@unpublished{chatzakis2026darthplus,
+  author = {Chatzakis, Manos and Papakonstantinou, Yannis and Palpanas, Themis},
+  title  = {{DARTH+}: Approximate Nearest Neighbor Search with Declarative Recall and Quality Guarantees},
+  year   = {2026},
+  month  = mar,
+  note   = {Preprint, HAL hal-05566027; manuscript submitted to The VLDB Journal},
+  url    = {https://helios2.mi.parisdescartes.fr/~themisp/publications/hal26-darthplus.pdf}
+}
+
+% VERIFIED 2026-12-25 at https://arxiv.org/abs/2611.07579
+@misc{loh2026pqr,
+  author        = {Loh, Woong-Kee and Lee, Suan},
+  title         = {Per-Query Recall Guarantees for Approximate Nearest Neighbor Search in Dynamic Vector Databases},
+  year          = {2026},
+  eprint        = {2611.07579},
+  archivePrefix = {arXiv}
+}
+
+@article{merigot2011multiscale,
+  author  = {M{\'e}rigot, Quentin},
+  title   = {A Multiscale Approach to Optimal Transport},
+  journal = {Computer Graphics Forum},
+  volume  = {30},
+  number  = {5},
+  pages   = {1584--1592},
+  year    = {2011}
+}
+
+@article{levy2015numerical,
+  author  = {L{\'e}vy, Bruno},
+  title   = {A Numerical Algorithm for {$L_2$} Semi-Discrete Optimal Transport in {3D}},
+  journal = {ESAIM: Mathematical Modelling and Numerical Analysis},
+  volume  = {49},
+  number  = {6},
+  pages   = {1693--1715},
+  year    = {2015}
+}
+
+@article{kitagawa2019newton,
+  author  = {Kitagawa, Jun and M{\'e}rigot, Quentin and Thibert, Boris},
+  title   = {Convergence of a {Newton} Algorithm for Semi-Discrete Optimal Transport},
+  journal = {Journal of the European Mathematical Society},
+  volume  = {21},
+  number  = {9},
+  pages   = {2603--2651},
+  year    = {2019}
+}
+
+@inproceedings{genevay2016,
+  author    = {Genevay, Aude and Cuturi, Marco and Peyr{\'e}, Gabriel and Bach, Francis},
+  title     = {Stochastic Optimization for Large-scale Optimal Transport},
+  booktitle = {Advances in Neural Information Processing Systems 29 (NeurIPS)},
+  pages     = {3440--3448},
+  year      = {2016}
+}
+
+@book{traub1988ibc,
+  author    = {Traub, Joseph F. and Wasilkowski, Grzegorz W. and Wo{\'z}niakowski, Henryk},
+  title     = {Information-Based Complexity},
+  publisher = {Academic Press},
+  address   = {Boston},
+  year      = {1988}
+}
+
+@misc{su2026geometric,
+  author        = {Su, Ye and Liu, Yong},
+  title         = {Geometric Capacity of Transformers: A Tropical Geometry Perspective},
+  year          = {2026},
+  eprint        = {2604.14727},
+  archivePrefix = {arXiv}
+}
+
+@article{dechter1985,
+  author  = {Dechter, Rina and Pearl, Judea},
+  title   = {Generalized Best-First Search Strategies and the Optimality of {A*}},
+  journal = {Journal of the ACM},
+  volume  = {32},
+  number  = {3},
+  pages   = {505--536},
+  year    = {1985}
+}
+
+% VERIFIED 2026-12-27 at the URL below. Status "accepted (negative result)"; strict IVF-PQ bound on branch
+% feat/ivfpq-early-stop, not merged; 0.98x/0.62x/0.32x speed at nprobe 4/32/256 on BEIR FIQA.
+@misc{snapvec2026earlystop,
+  author       = {{snapvec developers}},
+  title        = {{ADR} 0002: Early Stop for {IVF} Probing (Parked)},
+  year         = {2026},
+  month        = apr,
+  howpublished = {\url{https://stffns.github.io/snapvec/adr/0002-early-stop-for-ivf-probing-parked/}},
+  note         = {Architecture decision record, 21 April 2026. Accessed 27 December 2026}
+}
+
+@inproceedings{nisan1989crew,
+  author    = {Nisan, Noam},
+  title     = {{CREW} {PRAMs} and Decision Trees},
+  booktitle = {Proceedings of the 21st Annual ACM Symposium on Theory of Computing (STOC)},
+  pages     = {327--335},
+  year      = {1989},
+  doi       = {10.1145/73007.73038}
+}
+
+@article{buhrman2002survey,
+  author  = {Buhrman, Harry and de Wolf, Ronald},
+  title   = {Complexity Measures and Decision Tree Complexity: A Survey},
+  journal = {Theoretical Computer Science},
+  volume  = {288},
+  number  = {1},
+  pages   = {21--43},
+  year    = {2002},
+  doi     = {10.1016/S0304-3975(01)00144-X}
 }

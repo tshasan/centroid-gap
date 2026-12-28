@@ -11,6 +11,12 @@ import IndexRecall.PlanarPowerRouter
 import IndexRecall.RobustPruneFailure
 import IndexRecall.Round
 import IndexRecall.Stopping
+import IndexRecall.StoppingExact
+import IndexRecall.StoppingRandomized
+import IndexRecall.WorkAccounting
+import IndexRecall.StoppingExactThree
+import IndexRecall.WorkAccountingEasy
+import IndexRecall.PriceRational
 import IndexRecall.TopTwo
 import Mathlib.Order.Interval.Set.LinearOrder
 import Mathlib.Tactic.NormNum

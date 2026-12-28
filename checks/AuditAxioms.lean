@@ -1,4 +1,5 @@
 import IndexRecall
+import IndexRecall.Headline
 import Lloyd
 import Lean.Util.CollectAxioms
 
@@ -22,7 +23,16 @@ run_cmd do
     | none => selected) (#[] : Array (Name × Name × Bool))
   let declarations := declarations.qsort (fun a b => a.2.1.toString < b.2.1.toString)
   -- Every theorem the docs cite must still exist (a deleted or renamed one fails the audit).
-  for expected in [`IndexRecall.GapFamily.total_ratio, `IndexRecall.PlanarGap.total_ratio,
+  for expected in [`IndexRecall.Stopping.safe_prefix_stop_instance_optimal_exact_three,
+      `IndexRecall.Stopping.safe_prefix_stop_instance_optimal_exact_ne_two,
+      `IndexRecall.Stopping.voronoi_safe_prefix_stop_instance_optimal_exact_three,
+      `IndexRecall.Stopping.ball_rule_characterization_three,
+      `IndexRecall.Stopping.voronoi_region_characterization_three,
+      `IndexRecall.Stopping.exact_radius_two_counterexample,
+      `IndexRecall.FlatScan.fixed_vs_perquery_strict,
+      `IndexRecall.SphericalGap.EasyQueries.cosine_gap_fixed_vs_perquery,
+      `IndexRecall.Stopping.price_of_certainty_rational,
+      `IndexRecall.GapFamily.total_ratio, `IndexRecall.PlanarGap.total_ratio,
       `IndexRecall.GapFamily.optimal_partition, `IndexRecall.GapFamily.probe_thresholds,
       `IndexRecall.GapFamily.distance_counts,
       `IndexRecall.PlanarGap.strict_optimal, `IndexRecall.PlanarGap.probe_thresholds,
@@ -94,7 +104,31 @@ run_cmd do
       `IndexRecall.Stopping.spherical_hard_query_work,
       `IndexRecall.Stopping.fixed_vs_oracle_unbalanced_gap,
       `IndexRecall.Stopping.price_of_certainty,
-      `IndexRecall.Stopping.price_of_certainty_distinct] do
+      `IndexRecall.Stopping.price_of_certainty_distinct,
+      `IndexRecall.Stopping.balanced_ratio_eq,
+      `IndexRecall.Stopping.balanced_ratio_hard_one,
+      `IndexRecall.Stopping.balanced_separation_eps,
+      `IndexRecall.Stopping.balanced_separation_one_add_sqrt,
+      `IndexRecall.Stopping.sqrt_one_sub_sq_mul_le,
+      `IndexRecall.Stopping.price_of_certainty_exact,
+      `IndexRecall.Stopping.price_of_certainty_exact_all_classes,
+      `IndexRecall.Stopping.price_of_certainty_exact_top,
+      `IndexRecall.Stopping.randomized_price_of_certainty,
+      `IndexRecall.Stopping.twin_errors_ge,
+      `Headline.randomized_price_of_certainty,
+      `IndexRecall.Stopping.safe_prefix_stop_instance_optimal_exact,
+      `IndexRecall.Stopping.voronoi_safe_prefix_stop_instance_optimal_exact,
+      `IndexRecall.Stopping.safe_prefix_stop_instance_optimal_exact_of_lower_bound,
+      `IndexRecall.Stopping.ball_rule_characterization,
+      `IndexRecall.Stopping.voronoi_region_characterization,
+      `IndexRecall.Stopping.voronoi_region_safe_stop,
+      `IndexRecall.Stopping.bisector_imp_region,
+      `IndexRecall.Stopping.spherical_cap_inner_bound_cases,
+      `IndexRecall.Stopping.spherical_cap_bound_attained,
+      `IndexRecall.Stopping.voronoi_bisector_attained,
+      `IndexRecall.Stopping.DD_radius_exact,
+      `IndexRecall.FlatScan.fixed_vs_perquery_along_router,
+      `IndexRecall.FlatScan.fixed_vs_perquery_balanced] do
     unless declarations.any (fun d => d.2.1 == expected) do
       throwError m!"expected proof missing from audit: {expected}"
   for (module, name, isAxiom) in declarations do

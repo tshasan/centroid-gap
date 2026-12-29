@@ -7,13 +7,13 @@ authors:
   - family-names: Hasan
     given-names: Taimur
 type: software
-version: 1.1.0
-# Set to the date of the commit that carries the v1.1.0 tag.
-date-released: 2026-12-22
+version: 1.2.0
+# Set to the date of the commit that carries the v1.2.0 tag.
+date-released: 2026-12-28
 license: Apache-2.0
 url: "https://tshasan.github.io/centroid-gap/"
 repository-code: "https://github.com/tshasan/centroid-gap"
-# Uncomment after the Zenodo release of v1.1.0 (concept DOI first, version DOI second).
+# Uncomment after the Zenodo release of v1.2.0 (concept DOI first, version DOI second).
 # doi: 10.5281/zenodo.XXXXXXX
 # identifiers:
 #   - type: doi
@@ -21,7 +21,7 @@ repository-code: "https://github.com/tshasan/centroid-gap"
 #     description: "Concept DOI (all versions)"
 #   - type: doi
 #     value: 10.5281/zenodo.YYYYYYY
-#     description: "Version 1.1.0"
+#     description: "Version 1.2.0"
 keywords:
   - vector search
   - inverted file index

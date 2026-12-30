@@ -1,22 +1,12 @@
-\documentclass[11pt]{article}
+\documentclass[sigconf,natbib=true,nonacm=true]{acmart}
 
-\usepackage[margin=1in]{geometry}
-\usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{amsmath,amssymb,amsthm}
+% acmart (sigconf) supplies amsart, amsmath/amssymb, booktabs, caption,
+% graphicx, hyperref/hyperxmp, microtype, natbib, and the Libertine/newtx fonts.
+\usepackage{amsmath,amsthm}
 \usepackage{array}
-\usepackage{booktabs}
-\usepackage[labelfont=bf,skip=6pt]{caption}
-\usepackage{flafter}
-\usepackage{longtable}
-\usepackage{graphicx}
 \usepackage{tikz}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
-\usepackage{microtype}
-\usepackage[numbers,sort&compress]{natbib}
-\usepackage[hidelinks,pdftitle={The Price of Exactness in IVF Search: Exact Early Termination Can Cost a Full Scan},pdfauthor={Taimur Hasan}]{hyperref}
-\usepackage{url}
 
 \newtheorem{theorem}{Theorem}
 \newtheorem{proposition}[theorem]{Proposition}
@@ -32,38 +22,43 @@
 \newcommand{\R}{\mathbb{R}}
 \newcommand{\work}{\operatorname{work}}
 \newcommand{\rank}{\operatorname{rank}}
-\newcommand{\leanline}[1]{{\raggedright\noindent\small\textit{Lean:} #1.\par}\smallskip}
+\newcommand{\leanline}[1]{{\raggedright\noindent\small\textit{Lean:} #1.\par}}
 
-\title{The Price of Exactness in IVF Search:\\[2pt] Exact Early Termination Can Cost a Full Scan}
-\author{Taimur Hasan\\\small Independent researcher}
-% TODO(owner): version line and anonymization are the owner's decision (plan-paper.md section 5).
-\date{Revised draft, December 2026\\\small Preprint. Not peer reviewed.}
+\title{The Price of Exactness in IVF Search: Exact Early Termination Can Cost a Full Scan}
+\author{Taimur Hasan}
+\affiliation{%
+  \institution{Independent researcher}
+  \city{}
+  \country{}
+}
+\thanks{Revised draft, December 2026. Preprint. Not peer reviewed.}
+\hypersetup{keeppdfinfo}
 
 \begin{document}
-\maketitle
 
 \begin{abstract}
-Vector databases stop IVF search after a fixed number of lists, and attempts to stop adaptively with an exactness guarantee have been slower than not stopping at all. We prove why: even with exact list means, radii and cell membership, every deterministic exact stopping rule can be forced to scan every list where one suffices, a $(1+\sqrt N)/2$ overhead, and on seven 1M-vector benchmarks such rules did 3.3--49.9 times the work of a fixed probe count. The headroom they miss is large: a test-set oracle that knew each query's budget would do 52--77\% fewer distance computations at 95\% recall@10. So no exact rule on IVF list metadata is cheap on every index; the stoppers that do save work (LAET, DARTH, Quake) give up exactness, and probabilistic guarantees (DARTH+, PQR-Search) or richer metadata are the remaining routes. Simple rules without a certificate recover part of the headroom. The existing patience rule of Busolin et al.\ did 6.1--25.5\% fewer distance computations and was never worse than a fixed probe count; one learned bias per list raised this to 17.8--20.8\% on the three datasets where the bias was kept; a LAET-style learned budget saved more on six of seven datasets but was worse than the fixed count in one setting. As a secondary result, routing has a matching limit: the unique optimal spherical $k$-means index can come within $1/(4\sqrt N)$ of the worst balanced index, and the best routing change on fixed lists saves at most 12\%. On 10M vectors with 8-bit codes, bias plus patience cut batched search time by 13.1\% at equal recall, on one index; single queries were slower. All theorems are checked in Lean~4.
+IVF indexes usually open a fixed number of lists per query. Can an exact per-query stopping rule built from list metadata always be cheap? We give a sharp finite worst-case construction: for every $k\ge3$, there are $k^2$ points in $\R^k$ on which every deterministic exact rule---even with exact list means, exact radii, exact Voronoi membership, and any adaptive list order---must open all $k$ lists while an oracle opens one, a work ratio against the one-list oracle of $(1+\sqrt N)/2$. The proofs are machine-checked in Lean~4. On seven public benchmarks (240k--1.13M stored vectors), exact stops saved essentially no work over a recall-$1.0$ full scan on five of the seven datasets; DEEP saved about one sixth and SIFT about one half, with scans spanning 46--100\% of stored vectors. Meanwhile, the uncertified patience rule of Busolin et al.\ saved 6.1--25.5\% of work at a 95\% recall@10 target. This is a worst-case result, not a claim that every index is slow. It bounds what exact stopping can achieve on this metadata and leaves richer metadata and probabilistic guarantees open.
 \end{abstract}
+
+\keywords{approximate nearest neighbor search, inverted file index, early termination, worst-case analysis, formal verification}
+
+\maketitle
 
 \section{Introduction}\label{sec:intro}
 
-An IVF index~\cite{jegou2011pq,douze2024faiss} partitions $N$ vectors into $k$ lists, usually by $k$-means, scores a query against each list's mean (its \emph{centroid}), and scans the $p$ best lists. This is how Faiss, Milvus and pgvector's \texttt{ivfflat} index use it, and the probe count $p$ is set once per index. A search therefore makes two decisions: \emph{which} lists to open, decided by the centroids, and \emph{how many}, the same number for every query. We ask where the wasted work comes from, and what each decision can and cannot be made to do.
+An IVF index~\cite{jegou2011pq,douze2024faiss} partitions $N$ vectors into $k$ lists, usually by $k$-means, scores a query against each list's mean (its \emph{centroid}), and scans the $p$ best lists. This is how Faiss, Milvus and pgvector's \texttt{ivfflat} index use it, and the probe count $p$ is set once per index. A search therefore makes two decisions: \emph{which} lists to open, decided by the centroids, and \emph{how many}, the same number for every query. We ask whether an exact per-query stopping rule built from the metadata an IVF index keeps can avoid the wasted work.
 
-The obvious fix is to stop each query once its answer is provably found. The snapvec project implemented such an exact early stop for IVF-PQ probing, found it at 0.32--0.98 times the speed of not stopping on BEIR FIQA, and parked it~\cite{snapvec2026earlystop}. Its bound uses per-subspace code maxima, which is richer metadata than our theorems cover, so it is an example of the practical problem rather than an instance of our lower bound. On IVF-Flat, the exact rules we measure below fail the same way.
+The answer is no in the worst case, and the failure is finite and specific to IVF. For every $k\ge3$ there are $k^2$ points in $\R^k$, split into $k$ lists with exact means, exact radii and every point in its own Voronoi cell, on which every deterministic exact stopping rule must open all $k$ lists while a one-list oracle answers exactly, even if the rule knows the exact means, the exact radii and the Voronoi membership and may open lists in any adaptive order. The work ratio against that oracle is $(1+\sqrt N)/2$, within $1/(4\sqrt N)$ of the routing ceiling of Proposition~\ref{prop:ceiling}; the construction also covers top-$n$ for $n\le k-1$. The construction and its proofs are machine-checked in Lean~4 (Theorem~\ref{thm:certainty}). We do not claim that exact-search hardness is new: Pestov's $\Omega(n^{1/4})$ bound is asymptotic and average-case for metric trees~\cite{pestov2013metric}, whereas this is an explicit finite worst-case IVF instance with an exact constant.
 
-That one fixed configuration wastes work because queries differ in difficulty was observed by LAET~\cite{li2020laet}. We measure the split on seven public benchmarks of one million vectors, three index seeds and 10,000 held-out queries each. A test-set oracle that gives each query its own probe count does 52--77\% less work than a fixed probe count at 95\% recall@10, while the best routing change we tested on fixed lists saves at most 12\%. The patience rule of Busolin et al.~\cite{busolin2024earlyexit}, with its one integer tuned on held-out queries and run once, saves 6.1--25.5\%; with one learned bias per list, 17.8--20.8\% on the three datasets where the bias is kept. A LAET-style learned budget saves more on six of the seven datasets. Exact stopping rules, which certify their answer, did 233--4,893\% more work than the fixed count. The theory below explains both ends of this range: what blocks adaptive IVF stopping is exactness rather than routing, and the per-query headroom is reachable only by giving up exact certificates or adding metadata IVF does not keep.
+On seven public benchmarks spanning 240k--1.13M stored vectors, with three index seeds and 10,000 held-out queries each, the exact rules we measure reach recall $1.0$ but scan 46--100\% of the stored vectors. Against a recall-$1.0$ full scan, five of the seven save essentially no work; DEEP saves about one sixth and SIFT about one half. Against the fixed probe count at its 95\% target (a lower-recall baseline), the best exact variant per dataset costs 233--4,062\% more work. The uncertified patience rule of Busolin et al.~\cite{busolin2024earlyexit}, with its one integer tuned on held-out queries and run once, saves 6.1--25.5\% at 95\% recall@10.
 
-\paragraph{Our results.} We prove limits on both decisions, stopping first; every result is machine-checked.
-\begin{itemize}
-\item Stopping limits (\S\ref{sec:stopping}). Among deterministic exact rules that know each list's mean and exact radius, the safe ball rule is instance optimal; a rule that also knows Voronoi membership is instance optimal exactly when it uses the region $V_j\cap B(c_j,\rho_j)$, of which the classical bisector bound is a relaxation. For every $k\ge3$ there are $k^2$ points in $\R^k$ on which every exact rule, even an adaptive one that knows the means, the exact radii, the Voronoi membership and that all points are distinct, opens all $k$ lists while an oracle opens one, also for top-$n$ with $n\le k-1$. The ratio is $(1+\sqrt N)/2$: the routing ceiling is also the price of certainty.
-\item Routing limits, a secondary result (\S\ref{sec:routing}). Two balanced indexes with the same number of lists differ in full-recall work by at most $(1+\sqrt{N+1})/2$. On the unit sphere the unique optimal spherical $k$-means index comes within $1/(4\sqrt N)$ of that ceiling, and spherical $e$-means~\cite{bessa2026emeans} trains into it from warm starts, and from random starts with probability tending to $1/e$. In the plane the unique optimal $k$-means partition costs $1+\sqrt N/4$ times an equal-size alternative, and one bias per list closes the gap. On fixed lists that hold opposite directions, no router with one vector and one bias per list opens fewer than $(k+3)/4$ lists on average or needs fewer than $\lceil(k+1)/2\rceil$ probes; both bounds are tight, and two vectors per list need one probe.
-\item Where the work goes (\S\ref{sec:experiments}). We run the constructions on real Faiss, then on the seven benchmarks separate routing headroom from stopping headroom on fixed lists, report deployable numbers first, measure the existing patience rule of Busolin et al.~\cite{busolin2024earlyexit} (not a contribution of ours) against two learned budgets, and report work and wall-clock time separately at 10M vectors (21.3\% less work and 13.1\% less batched time, one index; single-query latency rises).
-\end{itemize}
+The boundary is the useful part. An exact rule that certifies its answer often approaches a full scan, while an uncertified rule such as patience saves work but carries no guarantee. That boundary tells a designer when a stopping rule needs richer metadata or a probabilistic guarantee, rather than more tuning of the same list summaries.
 
-\paragraph{What the worst cases do and do not say.} The constructions are worst cases rather than typical distributions, and they do not contradict good benchmark performance. They say what a fix must give up. Better $k$-means cannot remove the routing waste, because the bad indexes are global optima. Exact certificates built from the metadata IVF indexes keep cannot remove the stopping waste, because on a worst case every deterministic exact rule scans everything, so no exact rule on IVF list metadata is cheap on every index. The stoppers that do save work~\cite{li2020laet,chatzakis2025darth,mohoney2025quake,ferhatosmanoglu2026qasp} give up exactness; probabilistic guarantees~\cite{chatzakis2026darthplus,loh2026pqr} and richer metadata are routes the theorem leaves open. The measured exact stops show the same effect on real data. Table~\ref{tab:scope} states the scope.
+The theorem is a worst-case statement about a declared metadata class: it does not say that every real index is slow, and it does not cover richer metadata. The snapvec project implemented an exact early stop for IVF-PQ probing, found it at 0.32--0.98 times the speed of not stopping on BEIR FIQA, and parked it~\cite{snapvec2026earlystop}. Its bound uses per-subspace code maxima, which are richer metadata than our theorems cover, so it is an example of the practical problem rather than an instance of our lower bound. On IVF-Flat, the exact rules we measure below fail in the same way. Table~\ref{tab:scope} states the scope.
 
-\begin{table}[h]
+\paragraph{Roadmap.} Section~\ref{sec:stopping} proves the stopping limits: the safe ball rule is instance optimal among deterministic exact rules that know means and radii, and a rule that also knows Voronoi membership is instance optimal exactly when it uses the region $V_j\cap B(c_j,\rho_j)$; a randomized rule correct with probability at least $1-\delta$ opens at least $k(1-\delta)$ lists in expectation on that instance (Corollary~\ref{cor:randomized}). Section~\ref{sec:experiments} runs the constructions on real Faiss, measures the exact, patience and learned-budget rules on the seven benchmarks, and reports work and wall-clock time separately at 10M vectors. Section~\ref{sec:routing} gives the secondary routing limits. Appendix~\ref{app:lean} covers the Lean development.
+
+\begin{table}[t]
 \centering\small
 \caption{What the stopping lower bound (Theorem~\ref{thm:certainty}) rules out and what it does not.}\label{tab:scope}
 \begin{tabular}{p{0.45\linewidth}p{0.45\linewidth}}
@@ -120,9 +115,10 @@ So at full recall two balanced indexes with the same $k$ differ in work by at mo
 \leanline{\lean{FlatScan.balanced_work_cap_sharp}, \lean{FlatScan.balanced_work_cap}}
 \begin{proof}
 The ratio is at most $(k+N)/(k+B)$. Write $u=\sqrt{N+1}$, so $N=u^2-1$. Then
-\[
-k\bigl((1+u)(k+B)-2(k+N)\bigr)=(u-1)k^2-2Nk+(u+1)N=(u-1)(k-u-1)^2\ge0,
-\]
+\begin{multline*}
+k\bigl((1+u)(k+B)-2(k+N)\bigr)\\
+=(u-1)k^2-2Nk+(u+1)N=(u-1)(k-u-1)^2\ge0,
+\end{multline*}
 so $(k+N)/(k+B)\le(1+u)/2$.
 \end{proof}
 
@@ -168,7 +164,7 @@ For every $s\ge2$ let $k=2s$ and $N=k^2$. There are $N$ distinct points in $\R^2
 \end{theorem}
 \leanline{\lean{PlanarGap.strict_optimal}, \lean{PlanarGap.probe_thresholds}, \lean{PlanarGap.distance_counts}, \lean{PlanarGap.total_ratio}}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
 \begin{tikzpicture}[x=0.55cm,y=0.9cm,font=\small]
   \foreach \x in {1,...,7} \fill (\x,0) circle (2pt);
@@ -182,7 +178,8 @@ For every $s\ge2$ let $k=2s$ and $N=k^2$. There are $N$ distinct points in $\R^2
   \draw[<->] (0,-0.9) -- node[below] {shift $L=10k$} (10,-0.9);
 \end{tikzpicture}
 \caption{One block of the planar family of Theorem~\ref{thm:planar} (not to scale). The query's nearest neighbor is the raised tip of row $A_i$, but the query is so far above the data that only height matters, and the decoy means sit higher than the mean of $A_i$. The mean router opens all $s$ decoy lists first.}\label{fig:planar}
-\end{figure}
+\Description{A schematic of one block of the planar family: a row of points, a raised tip, a decoy row, and a query far above the data.}
+\end{figure*}
 
 Figure~\ref{fig:planar} shows one block; rows far apart make any mixed list expensive, which gives optimality, and the proof is in Appendix~\ref{app:proofs}. At $N=4{,}096$ the ratio is $2{,}176$ evaluations against $128$. A different router fixes the gap without changing the lists: keeping $\mathcal P$ and its means, there are weights $w$ such that the power router $\|q_i-\mu_l\|^2-w_l$ ranks each query's true list strictly first, so one bias per list closes it (\lean{PlanarGap.exists_power_bias}, \lean{PlanarGap.power_router_one_probe}).
 
@@ -296,7 +293,7 @@ Work in $\R^k$ with $c_0=0$ and $c_j=2e_j$ for $j\ne0$, so distinct centroids ar
 On the instance of Theorem~\ref{thm:certainty}, let $1\le n\le k-1$ and $\delta\ge0$. Take any randomized stopping rule, adaptive or not, with the same metadata: a probability distribution over finitely many deterministic rules, none of which need be exact. If it returns a true top-$n$ with probability at least $1-\delta$ on every database with that metadata (it suffices: on each of the $k$ twin databases of the proof), then on the original database, where the oracle opens one list,
 \[
 \mathbb E[\text{lists opened}]\ \ge\ k(1-\delta)
-\qquad\text{and}\qquad
+\quad\text{and}\quad
 \Pr[\text{all $k$ lists opened}]\ \ge\ 1-k\delta .
 \]
 Both bounds are attained for $\delta\le1/k$ by a rule that is correct with probability exactly $1-\delta$ on each twin.
@@ -304,14 +301,14 @@ Both bounds are attained for $\delta\le1/k$ by a rule that is correct with proba
 \leanline{in \lean{Stopping} (file \lean{StoppingRandomized.lean}): \lean{randomized_price_of_certainty}, \lean{twin_errors_ge}; restated as \lean{Headline.randomized_price_of_certainty}}
 
 \begin{proof}[Sketch]
-We apply Nisan's block-sensitivity argument~\cite{nisan1989crew,buhrman2002survey} (equivalently Yao's principle, as Fagin, Lotem and Naor~\cite{fagin2003} do for zero-error algorithms) to our instance. The instance is new; the lifting is standard. The twins are the original database and its $k-1$ modifications, the $j$-th of which differs only in list $j$. A deterministic rule that leaves the set $M$ of lists closed on the original database opens the same lists on twin $j$ for every $j\in M$, since it sees the same data, and is then wrong there (for $j=0$, on the original itself). So it errs on at least $k-|S|$ of the $k$ twins, where $S$ is the set it opens. Averaging over the rule's randomness, $k-\mathbb E|S|\le\sum_j\Pr[\text{error on twin }j]\le k\delta$, and $1-\Pr[S=\text{all}]\le k-\mathbb E|S|$. The generic bound $\mathbb E\ge(1-2\delta)\,\mathrm{bs}$ would give $(1-2\delta)(k-1)$; counting errors on the twins directly gives the sharper $k-k\delta$. It is attained by opening lists $1,\dots,k-1$ and then list $0$ only if one of them differs from the original (probability $\delta$), skipping one uniformly random list $j\neq0$ (probability $(k-1)\delta$), and otherwise opening everything. In particular the guess $\mathbb E\ge(1-\delta)(k-1)+1$ is false.
+We apply Nisan's block-sensitivity argument~\cite{nisan1989crew,buhrman2002survey} (equivalently Yao's principle, as Fagin, Lotem and Naor~\cite{fagin2003} do for zero-error algorithms) to our instance. The lifting is standard; our contribution is the explicit IVF instance and its exact constants. The twins are the original database and its $k-1$ modifications, the $j$-th of which differs only in list $j$. A deterministic rule that leaves the set $M$ of lists closed on the original database opens the same lists on twin $j$ for every $j\in M$, since it sees the same data, and is then wrong there (for $j=0$, on the original itself). So it errs on at least $k-|S|$ of the $k$ twins, where $S$ is the set it opens. Averaging over the rule's randomness, $k-\mathbb E|S|\le\sum_j\Pr[\text{error on twin }j]\le k\delta$, and $1-\Pr[S=\text{all}]\le k-\mathbb E|S|$. The generic bound $\mathbb E\ge(1-2\delta)\,\mathrm{bs}$ would give $(1-2\delta)(k-1)$; counting errors on the twins directly gives the sharper $k-k\delta$. It is attained by opening lists $1,\dots,k-1$ and then list $0$ only if one of them differs from the original (probability $\delta$), skipping one uniformly random list $j\neq0$ (probability $(k-1)\delta$), and otherwise opening everything. In particular the guess $\mathbb E\ge(1-\delta)(k-1)+1$ is false.
 \end{proof}
 
 \begin{remark}[Relation to QASP]
 QASP's Theorem~5~\cite{ferhatosmanoglu2026qasp} bounds below the expected squared probe-count error of every fixed policy under a query distribution, with no cost model and no exactness. Theorem~\ref{thm:certainty} bounds below the work of every exact rule, adaptive or not, on a worst-case instance with exact $k$-means metadata. The first says fixed probing is statistically suboptimal; the second says deterministic exact adaptive stopping on IVF list metadata can cost as much as scanning everything. Neither rules out uncertified per-query stopping, probabilistic guarantees, or exact rules on richer metadata.
 \end{remark}
 
-\paragraph{What the price measures.} Theorem~\ref{thm:certainty} says a rule cannot be exact and much cheaper than opening every list on a worst case with the metadata IVF indexes keep, and the ratio is the routing ratio of Proposition~\ref{prop:ceiling}: the two decisions share one ceiling. On real data (\S\ref{sec:experiments}), with exact means and radii the safe rules scan 44--100\% of the database to certify their answer, 233--4,893\% more work than one fixed probe count; a radius relaxed by one factor tuned on held-out queries is still worse than the fixed count on four of seven datasets. The patience rule of Busolin et al.~\cite{busolin2024earlyexit}, which gives up the certificate and stops after a tuned number of lists without a change in the top 10, saves 6.1--25.5\% once deployed, and learned budgets save more. This is the high-dimensional behaviour long predicted for radius certificates~\cite{weber1998vafile,beyer1999}.
+\paragraph{What the price measures.} Theorem~\ref{thm:certainty} says a rule cannot be exact and much cheaper than opening every list on a worst case with the metadata IVF indexes keep, and the ratio is the routing ratio of Proposition~\ref{prop:ceiling}: the two decisions share one ceiling. On real data (\S\ref{sec:experiments}), with exact means and radii the safe rules scan 46--100\% of the stored vectors to certify their answer. Against a recall-1.0 full scan, five of the seven saved essentially no work; DEEP saved about one sixth and SIFT about one half. Against the fixed count at its 95\% target (a lower-recall baseline), the best exact variant per dataset costs 233--4,062\% more work. A radius relaxed by one factor tuned on held-out queries is still worse than the fixed count on four of seven datasets. The patience rule of Busolin et al.~\cite{busolin2024earlyexit}, which gives up the certificate and stops after a tuned number of lists without a change in the top 10, saves 6.1--25.5\% once deployed, and learned budgets save more. This is the high-dimensional behaviour long predicted for radius certificates~\cite{weber1998vafile,beyer1999}.
 
 \section{Experiments}\label{sec:experiments}
 
@@ -321,13 +318,13 @@ The theorems are over the reals. Following Indyk and Xu~\cite{indyk2023}, we als
 
 \subsection{Real data: where the work goes}\label{sec:exp-real}
 
-\paragraph{Setup.} We build CPU Faiss IVF-Flat indexes with $1{,}024$ lists, from three $k$-means seeds, over seven public benchmarks of one million vectors: Text-to-Image, DEEP, MS Turing and MS SpaceV from the big-ann-benchmarks suite~\cite{simhadri2022bigann}, and SIFT, GloVe-100 and NYTimes-256 from ann-benchmarks. Fit and test queries never overlap; each dataset has 10,000 test queries. Each index's temperature, probe count and bias set are chosen by \texttt{ivf\_tune.fit} on its fit queries. Stopping parameters are tuned on the 3,000-query check slice of the fit queries per index seed, which \texttt{fit} used neither to fit the biases nor to choose among them, and test queries are used once. \emph{Work} counts all $1{,}024$ routing scores plus the vectors scanned. We read every rule in two ways: \emph{deployable}, with its parameter tuned on the check slice and run once on the test queries, and \emph{at equal recall}, interpolated along its own parameter to exactly the target mean test recall@10, as the fixed probe count is.
+\paragraph{Setup.} We build CPU Faiss IVF-Flat indexes with $1{,}024$ lists, from three $k$-means seeds, over seven public benchmarks (240k--1.13M base vectors): Text-to-Image, DEEP, MS Turing and MS SpaceV from the big-ann-benchmarks suite~\cite{simhadri2022bigann} (1M each), and SIFT (950,000), GloVe-100 (1,133,514) and NYTimes-256 (240,000) from ann-benchmarks. Fit and test queries never overlap; each dataset has 10,000 test queries. Each index's temperature, probe count and bias set are chosen by \texttt{ivf\_tune.fit} on its fit queries. Stopping parameters are tuned on the 3,000-query check slice of the fit queries per index seed, which \texttt{fit} used neither to fit the biases nor to choose among them, and test queries are used once. \emph{Work} counts all $1{,}024$ routing scores plus the vectors scanned. We read every rule in two ways: \emph{deployable}, with its parameter tuned on the check slice and run once on the test queries, and \emph{at equal recall}, interpolated along its own parameter to exactly the target mean test recall@10, as the fixed probe count is.
 Intervals are two-level bootstrap 95\% intervals: each of 2,000 resamples draws the three index seeds with replacement and one paired resample of the test queries. Deployable rules are compared with the fixed probe count interpolated to the test recall each one actually reached; their intervals hold that recall at its full-sample value. Scripts and outputs are in the \texttt{benchmarks} directory of \url{https://github.com/tshasan/ivf-tune}.
-% TODO(owner): every result JSON carries a provenance block (ivf-tune commit 7b6d369 plus an uncommitted tree); cite the final commit hash once the results are committed.
+Newer result files carry a provenance block with the ivf-tune base commit and dirty-tree flag; files that predate it are catalogued in \texttt{benchmarks/results/provenance/legacy.json} (base commit \texttt{7b6d369}, v0.2.0). The reproduction commands use the v0.3.0 scripts.
 
 \paragraph{Stopping on fixed lists.} Table~\ref{tab:stopping} applies the stopping rules per query to the same lists. The \emph{budget oracle} keeps the centroid order and gives each query the probe count that minimizes mean work subject to the mean recall target, knowing each query's recall at every probe count. It is a ceiling: no deployable rule knows each query's recall. It saves 52.3--77.1\% of the work at 95\% recall@10 and 68.0--80.9\% at 99\%, and it does not reach the target by abandoning hard queries: the share of queries below 50\% recall stays at or below 0.3\% on every dataset at the 95\% and 99\% targets (at most 2.2\% at 90\%).
 
-The exact rules are required to reach recall $1.0$. In both variants (opening lists in probe order, or also skipping lists whose bound is already too weak), and with both the ball bound and the bisector or cap relaxation, they scan 44--100\% of the database and cost $+233\%$ to $+4{,}893\%$ more work than the fixed probe count. The bounds hold, but on a $1{,}024$-list cell in 96 to 256 dimensions the radius is close to the distance from the query, so almost nothing prunes. Relaxing the radius by one factor tuned on the check slice is still worse than the fixed count on four datasets (Text-to-Image $+115.9\%$, Turing $+37.6\%$, SpaceV $+21.1\%$, SIFT $+18.9\%$), better on two (NYTimes $-33.7\%$, DEEP $-3.3\%$), and indistinguishable on GloVe ($-0.8\%$ $[-4.0,+2.6]$). A normalized score-gap rule was worse still and we drop it.
+The exact rules are required to reach recall $1.0$. In both variants (opening lists in probe order, or also skipping lists whose bound is already too weak), and with both the ball bound and the bisector or cap relaxation, they scan 46--100\% of the stored vectors. At recall 1.0 the fixed count is a full scan; against that baseline, five of the seven saved essentially no work; DEEP saved about one sixth and SIFT about one half. Against the fixed count at its 95\% target (a lower-recall baseline), the best exact variant per dataset costs $+233\%$ to $+4{,}062\%$ more work. The bounds hold, but on a $1{,}024$-list cell in 96 to 256 dimensions the radius is close to the distance from the query, so almost nothing prunes. Relaxing the radius by one factor tuned on the check slice is still worse than the fixed count on four datasets (Text-to-Image $+115.9\%$, Turing $+37.6\%$, SpaceV $+21.1\%$, SIFT $+18.9\%$), better on two (NYTimes $-33.7\%$, DEEP $-3.3\%$), and indistinguishable on GloVe ($-0.8\%$ $[-4.0,+2.6]$). A normalized score-gap rule was worse still and we drop it.
 
 The \emph{patience} rule is Busolin et al.'s~\cite{busolin2024earlyexit}, proposed for clustered dense retrieval and carried to HNSW by Teofili and Lin~\cite{teofili2025patience}. It stops after $p$ lists with no change in the running top 10, for one integer $p$, and needs no radius and no extra storage. Our contribution is its measurement on IVF with held-out tuning, its composition with a list bias, and its timing at 10M. Deployed, it saves 6.1--25.5\% at 95\% recall@10 (3.2--22.9\% at 99\%), at test recall 0.947--0.951. On no dataset and at no target (90, 95 or 99\%, either list order) is it worse than the fixed probe count at equal achieved recall; the smallest saving is Turing at 99\%, $-3.2\%$ $[-4.8,-1.1]$. Composed with the bias it is nearly additive where the bias applies: deployed, Text-to-Image $-19.8\%$, DEEP $-20.8\%$, Turing $-17.8\%$ at 95\%. Where the bias is declined, the composition reduces to patience. With the bias where it is kept, this one-integer rule recovers 22--37\% of the budget oracle's saving on the seven datasets.
 
@@ -335,7 +332,7 @@ The \emph{patience} rule is Busolin et al.'s~\cite{busolin2024earlyexit}, propos
 
 \paragraph{DARTH and Quake.} We added two published adaptive stoppers on NYTimes and MS Turing, the datasets with the largest and smallest patience gain, on the same cached indexes (three seeds), the same fit/check/test split, the same work metric at the recall reached, and the same two-level intervals (Table~\ref{tab:darthquake}). Both are reimplementations on our fixed index, following the MIT-licensed upstream code: the \emph{DARTH-style} rule~\cite{chatzakis2025darth} predicts recall online with gradient-boosted trees from search-progress features and stops at a tuned threshold; the \emph{Quake-APS-style} rule~\cite{mohoney2025quake} estimates recall from geometric cap probabilities, without partition maintenance. On NYTimes DARTH-style beats patience by 10--18 points and ties the LAET-style budget; on Turing it is the weakest rule ($-2.7$ to $-4.4\%$), and patience with the bias is the best ($-13.9$ to $-17.9\%$). Quake-APS-style is within a few points of patience on both. Run untuned at their declared targets, DARTH-style overshoots (recall 0.932 for a 0.90 target on NYTimes) and Quake-APS-style at its default candidate fraction never reaches the target (0.85--0.88). No DARTH or Quake cell does more work than the fixed count. Across all rules and cells, the best recovers at most 56\% of the oracle's saving and on Turing at most 31\%: the per-query headroom is still mostly unclaimed, and every rule that claims some of it is uncertified.
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering\small
 \caption{Work change against a fixed probe count at the recall each rule reached (mean of three index seeds, 95\% two-level intervals), and in parentheses the share of the oracle's saving recovered. DARTH-style and Quake-APS-style are tuned on the check slice and are reimplementations. No biases were kept on NYTimes.}
 \label{tab:darthquake}
@@ -352,11 +349,11 @@ Turing  & 0.90 & $-6.7$ (12\%) & $-17.9$ (31\%) & $-9.0$ (16\%) & $-4.4$ (8\%) &
         & 0.99 & $-3.2$ (5\%) & $-13.9$ (20\%) & $+7.1$ (--) & $-2.7$ (4\%) & $-4.8$ (7\%) & $-68.2$\\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering
-\caption{Per-query stopping on the seven held-out benchmarks, $1{,}024$ lists, at 95\% recall@10 (mean of three index seeds). First row: work per query of the fixed probe count with centroid routing; other rows: change in mean work against it. Oracles are ceilings and cannot be deployed. ``Tuned'' rows set their one parameter on the check slice, run once on test (test recall 0.946--0.951), and are compared with the fixed count at the recall they reached; ``equal recall'' rows are interpolated to exactly 0.95. Two-level 95\% intervals of the tuned rows are at most $\pm3$ points wide and all exclude zero. Exact rules reach recall $1.0$; the row shows the best of the four exact variants (ball or bisector/cap relaxation, prefix or skip), and the worst reaches $+4{,}893\%$ on DEEP. ``$+$bias'' applies the rule in the \texttt{ivf-tune} bias order, which is declined on the last four datasets.}
+\caption{Per-query stopping on the seven held-out benchmarks, $1{,}024$ lists, at 95\% recall@10 (mean of three index seeds). First row: work per query of the fixed probe count with centroid routing; other rows: change in mean work against it. Oracles are ceilings and cannot be deployed. ``Tuned'' rows set their one parameter on the check slice, run once on test (test recall 0.946--0.951), and are compared with the fixed count at the recall they reached; ``equal recall'' rows are interpolated to exactly 0.95. Two-level 95\% intervals of the tuned rows are at most $\pm3$ points wide and all exclude zero. Exact rules reach recall $1.0$; the row shows the best of the four exact variants (ball or bisector/cap relaxation, prefix or skip), so its comparison with the fixed 95\% count is at unequal recall. ``$+$bias'' applies the rule in the \texttt{ivf-tune} bias order, which is declined on the last four datasets.}
 \label{tab:stopping}
 \small
 \setlength{\tabcolsep}{4pt}
@@ -378,9 +375,9 @@ Patience, equal recall & $-14.2\%$ & $-16.5\%$ & $-6.3\%$ & $-14.4\%$ & $-11.3\%
 Patience $+$bias, equal recall & $-19.8\%$ & $-20.9\%$ & $-17.9\%$ & $-14.4\%$ & $-11.3\%$ & $-25.5\%$ & $-25.1\%$\\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
-\begin{figure}[t]
+\begin{figure*}[t]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
@@ -402,7 +399,8 @@ Patience $+$bias, equal recall & $-19.8\%$ & $-20.9\%$ & $-17.9\%$ & $-14.4\%$ &
 \end{axis}
 \end{tikzpicture}
 \caption{Where the work goes (Tables~\ref{tab:stopping} and~\ref{tab:heldout}; mean of three index seeds). Changing the router on fixed lists saves at most 12\%. A per-query budget would save 52--77\%; patience tuned on held-out queries, with the bias where it is kept, claims 22--37\% of that, and the LAET-style budget 16--55\%.}\label{fig:work}
-\end{figure}
+\Description{Bar chart of work change at 95\% recall@10 for seven datasets, comparing the budget oracle, learned budgets, patience, and one bias per list.}
+\end{figure*}
 
 \subsection{One bias per list}\label{sec:exp-bias}
 
@@ -410,7 +408,7 @@ Patience $+$bias, equal recall & $-19.8\%$ & $-20.9\%$ & $-17.9\%$ & $-14.4\%$ &
 Measured search time follows the work: on one index seed, timed on an idle machine (a load guard before each run and per-repeat accounting of other processes' CPU), single-threaded time changed by $-10.0\%$ on Text-to-Image, $-5.7\%$ on DEEP and $0.0\%$ on SIFT, and 12-thread time by $-8.6\%$ and $-5.3\%$ on Text-to-Image and DEEP; with zero biases the \texttt{ivf-tune} code path is within $\pm0.3\%$ of Faiss.
 The saving shrinks under query shift: biases fitted on text queries and applied to 1,993 image queries save $3.0\%$ $[-4.3,-1.8]$ at 95\%, and $2.9\%$ $[-6.1,+0.3]$, not significant, at 99\%. A size-only penalty added to the centroid score, fitted the same way, is $\pm0.5\%$ or smaller everywhere, so the gain is not the list-size correction. The temperature grid does not hide a test-set choice: on a pre-registered grid of 28 arms (temperature $\{0.05,0.1,0.2,0.3,0.5,0.75,1\}\times$ size weight $\{0,0.5,1,2\}$) the fit-side choice picks the best test arm on 7 of 9 bias-dataset indexes and is within 1.1 points of it on the other two, and the pooled test change matches the default grid within 0.2 point ($-7.2\%$ against $-7.1\%$ on Text-to-Image at 95\%, unchanged on DEEP and Turing), although the worst arms cost $+100\%$ to $+1{,}000\%$.
 
-\begin{table}[t]
+\begin{table*}[t]
 \centering
 \caption{One bias per list on the seven held-out benchmarks at $1{,}024$ lists, three index seeds: change in mean work against the fixed centroids at the stated mean recall@10, read at equal recall. Bracketed intervals are two-level (index seed $\times$ query) bootstrap 95\% intervals at 95\%. ``Deployed'' uses the probe counts chosen on fit queries, one value per index seed. $0.0\%$ marks a dataset where the fitted biases were rejected and the centroids are kept. The CPU column is single-threaded search time on index seed 0, idle-machine guard.}
 \label{tab:heldout}
@@ -429,7 +427,7 @@ glove-100 & $0.0\%$ & $0.0\%$ & $0.0\%$ & $0.0\%$ & --\\
 nytimes-256 & $0.0\%$ & $0.0\%$ & $0.0\%$ & $0.0\%$ & --\\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table*}
 
 \subsection{Work and time at 10M vectors}\label{sec:exp-10m}
 
@@ -444,7 +442,7 @@ Throughput is measured with 12 threads on batches of 10,000 queries, as the medi
 
 \paragraph{Patience.} The patience rule is Busolin et al.'s~\cite{busolin2024earlyexit}; Teofili and Lin carried it to HNSW graph steps~\cite{teofili2025patience}. We measure it on IVF at equal recall and with held-out tuning, compose it with a list bias, and time it at 10M.
 
-\paragraph{Exact pruning.} Exact pruning in vector and metric indexes is classical: branch-and-bound $k$-nearest neighbors~\cite{fukunaga1975}, ball trees~\cite{omohundro1989}, M-trees~\cite{ciaccia1997mtree}, optimal multi-step search~\cite{seidl1998}, and cone trees for maximum inner product~\cite{ram2012conetrees}. The ball-only adversary behind Theorem~\ref{thm:instance} belongs to that tradition, and the definition of instance optimality follows the threshold algorithms of Fagin et al.~\cite{fagin2003}, which is a different model with a different proof; the optimality of A* has the same flavor~\cite{dechter1985}. There, monotone aggregation over lists sorted by grade lets the last grades seen bound every unseen object; an IVF list is not sorted by the query's score, and its mean or radius bounds its best point only through geometry, which is why the bound weakens with dimension. The twin argument behind the price of certainty is an instance of the radius of information of information-based complexity~\cite{traub1988ibc}: the summaries cannot separate two data sets with the same information, so the certified error is at least half their distance; our contribution is the explicit thresholds and their machine-checked proofs. High-dimensional analyses predict that radius certificates save little once distances concentrate~\cite{beyer1999}, and that clustering indexes degrade toward scanning every block on average~\cite{weber1998vafile}, which is what Table~\ref{tab:stopping} measures. The closest prior art to a calibrated rule is probabilistic effort control in metric search~\cite{ciaccia2000pac,chavez2003}. We found no source with the exact-mean, exact-radius and Voronoi realization of Theorem~\ref{thm:instance} or the adaptive-order bound of Theorem~\ref{thm:certainty}.
+\paragraph{Exact pruning.} Exact pruning in vector and metric indexes is classical: branch-and-bound $k$-nearest neighbors~\cite{fukunaga1975}, ball trees~\cite{omohundro1989}, M-trees~\cite{ciaccia1997mtree}, optimal multi-step search~\cite{seidl1998}, and cone trees for maximum inner product~\cite{ram2012conetrees}. The ball-only adversary behind Theorem~\ref{thm:instance} belongs to that tradition, and the definition of instance optimality follows the threshold algorithms of Fagin et al.~\cite{fagin2003}, which is a different model with a different proof; the optimality of A* has the same flavor~\cite{dechter1985}. There, monotone aggregation over lists sorted by grade lets the last grades seen bound every unseen object; an IVF list is not sorted by the query's score, and its mean or radius bounds its best point only through geometry, which is why the bound weakens with dimension. The twin argument behind the price of certainty is an instance of the radius of information of information-based complexity~\cite{traub1988ibc}: the summaries cannot separate two data sets with the same information, so the certified error is at least half their distance. Pestov~\cite{pestov2013metric} proves an $\Omega(n^{1/4})$ lower bound on the expected average-case performance of hierarchical metric-tree indexing for exact similarity search, in an asymptotic model with random data and queries as the intrinsic dimension grows. That is a different model: it is distributional and asymptotic, and it concerns metric trees, not a finite worst-case IVF instance or adaptive stopping on list summaries. Exact-search hardness is therefore not new; our contribution is the explicit finite IVF construction and thresholds, the exact $(1+\sqrt N)/2$ work ratio, and their Lean verification. High-dimensional analyses predict that radius certificates save little once distances concentrate~\cite{beyer1999}, and that clustering indexes degrade toward scanning every block on average~\cite{weber1998vafile}, which is what Table~\ref{tab:stopping} measures. The closest prior art to a calibrated rule is probabilistic effort control in metric search~\cite{ciaccia2000pac,chavez2003}. Within the sources we checked, we found no source with the exact-mean, exact-radius and Voronoi realization of Theorem~\ref{thm:instance} or the adaptive-order bound of Theorem~\ref{thm:certainty}.
 
 \paragraph{IVF cost and $k$-means training.} One-probe misses are classical~\cite{manning2008ir}, the $k+N/k$ trade-off at $k=\sqrt N$ appears in cluster pruning~\cite{chierichetti2007,gudmundsson2010}, and distortion-optimal codebooks need not serve downstream decisions~\cite{oehler1995}. Section~\ref{sec:routing} adds certified unique $k$-means optima with balanced lists within $1/(4\sqrt N)$ of the sharp ceiling on the sphere (half of it in the plane), and a same-storage router fix. For $e$-means~\cite{bessa2026emeans}, Assylbekov gives counterexamples in which it reaches a higher loss than $k$-means, or in which mass-based revival removes the global optimum~\cite{assylbekov2026emeans}; Theorem~\ref{thm:emeans} is the opposite failure, an optimal partition that is bad for search. Worst-case constructions for graph indexes~\cite{indyk2023,daliri2026worst} are the closest work in kind.
 
@@ -453,7 +451,7 @@ Throughput is measured with 12 threads on batches of 10,000 queries, as the medi
 \section{Limitations and open questions}\label{sec:limits}
 
 \begin{itemize}
-\item The theorems concern constructed instances. They show what can happen, not how often it does. The sphere instance of Theorem~\ref{thm:cosine} lives in $\R^{k^2+k+1}$, a dimension that grows like $N$ (the $k$-query version needs $\R^{2k}$). The planar queries sit far from the data and need float64 or a rearranged score, and the planar gap reaches only half of the ceiling. The one-vector floor needs fixed lists with opposite directions, which the real lists do not have.
+\item The theorems concern constructed instances. They show what can happen, not how often it does. The sphere instance of Theorem~\ref{thm:cosine} lives in $\R^{k^2+k+1}$, a dimension that grows like $N$ (the $k$-query version needs $\R^{2k}$); the price-of-certainty instance lives in $\R^k$ with $N=k^2$, so its dimension is $\sqrt N$. The planar queries sit far from the data and need float64 or a rearranged score, and the planar gap reaches only half of the ceiling. The one-vector floor needs fixed lists with opposite directions, which the real lists do not have.
 \item The instance-optimality bounds (Theorem~\ref{thm:instance}) are for top-1, while the measurements use recall@10; the price of certainty (Theorem~\ref{thm:certainty}) covers top-$n$ for $n\le k-1$, so recall@10 needs $k\ge11$ on that instance. The exactness of the measured cap and bisector rules rests on Proposition~\ref{prop:bounds}; the benchmark code that applies them is not verified.
 \item The experiments cover seven datasets at $1{,}024$ lists (three index seeds), all IVF-Flat on CPU and mainly the 95\% recall@10 target. On the 1M benchmarks patience is simulated exactly, one list at a time, from per-list top-10 scores, so it counts the work a real search does but is not timed. At 10M the real search applies patience in chunks of 8 lists per Faiss call; that check covers one dataset, one index seed and one desktop CPU (three timing sessions on one boot), with the stopping rule outside Faiss's scan loop, so its time saving holds for batched throughput and not for single-query latency. At 1M the timings cover one index seed. The learned budgets count the lists they scan but not model inference time.
 \item Three index seeds make the seed level of the two-level intervals coarse, and the deployable intervals hold each rule's recall at its full-sample value. The \texttt{ivf-tune} default temperature grid was fixed in version~1.0, whose logs printed test results; the pre-registered 28-arm grid shows the fit-side choice is within 1.1 points of the best test arm.
@@ -463,10 +461,11 @@ Throughput is measured with 12 threads on batches of 10,000 queries, as the medi
 
 Three questions stay open. Is there a stopping rule with a worst-case guarantee weaker than exactness, for instance on recall, or an exact rule on a small amount of extra metadata, that avoids the price of certainty? Can a per-query stop inside the scan loop turn the work saving into time for compressed codes, where a list scan is very cheap? And do real query logs contain queries close to the adversarial ones, as Indyk and Xu~\cite{indyk2023} also ask for graph indexes?
 
-\section*{Acknowledgments}
+\begin{acks}
 This work was done by the author together with AI systems: the coding agents Claude, Codex and Pi, and frontier language models including Neon, Fable, Opus and ChatGPT. They helped develop the proofs, the Lean formalization, the experiments and the text. The author directed the work, checked the results and is responsible for any errors.
+\end{acks}
 
-\bibliographystyle{plainnat}
+\bibliographystyle{ACM-Reference-Format}
 \bibliography{refs}
 
 \clearpage
@@ -621,7 +620,7 @@ On $k$ lists of size $k$ a search scores $k$ centroids and scans $k$ points per 
 \emph{Centroids and list $0$.} Let $e_0,\dots,e_{k-1}$ be an orthonormal basis of $\R^k$, $u=e_0$, $c_0=0$, and $c_j=2e_j$ for $j\ne0$, so distinct centroids are $2$ apart and $r_{\mathrm{in}}(j)=1$. Let
 \[
 \rho_0=\sum_{s\ne0}\Bigl(\frac{11}{10}+\frac{s}{100k}\Bigr),
-\qquad
+\quad
 C_0=\{-\rho_0u\}\cup\Bigl\{\Bigl(\frac{11}{10}+\frac{t}{100k}\Bigr)u:\ 1\le t<k\Bigr\}.
 \]
 The $k$ coefficients sum to $0$, so the mean is $c_0$; each has absolute value at most $\rho_0$, with equality at $-\rho_0u$, so the radius of $C_0$ is exactly $\rho_0$; and the smallest norm is $11/10+1/(100k)<6/5$ because $1/(100k)\le1/300$ for $k\ge3$. Every point of $C_0$ is in $V_0$: for $x=au$ and $j\ne0$ we have $\|x-c_j\|^2=a^2+4>a^2=\|x\|^2$.
@@ -638,49 +637,17 @@ The $k$ coefficients sum to $0$, so the mean is $c_0$; each has absolute value a
 
 \section{Lean formalization}\label{app:lean}
 
-\paragraph{Checking.} The repository pins Lean and Mathlib v4.24.0. From the project root:
-\begin{verbatim}
-lake exe cache get
-lake build
-lake env lean checks/AuditAxioms.lean
-python3 checks/check_ivf_gap.py
-python3 checks/check_stopping.py
-\end{verbatim}
-The audit walks every theorem declaration in the project, including private and Lean-generated ones, and fails on any axiom other than \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, or if a cited theorem is missing. On 25 December 2026 its last line was
-\begin{verbatim}
-Audited 1817 theorem declarations (949 generated by Lean, 868 others).
-\end{verbatim}
-An earlier version of the scalar and planar gap modules also built on Lean 4.23.0, 4.25.0 and 4.36.0 (the last after compatibility edits), and the independent Nanoda kernel accepted an export of the two gap results and the ceiling. The price-of-certainty points, centres and radii, including every adversarial database used in the proof, have rational coordinates (\lean{price_of_certainty_rational}); the two Python scripts replay the planar and stopping constructions in exact rational arithmetic. Basic facts about the $k$-means cost and Lloyd's algorithm are also formalized in \texttt{atlas-lean}~\cite{atlaslean}; this development is independent of it.
-
-\paragraph{Headline statements.} The file \lean{IndexRecall/Headline.lean} restates 19 of the paper's results in plain Mathlib terms, with as few project definitions in the statements as possible (the exactness of a stopping rule is spelled out), and proves each in one line from the development; it is built by \texttt{lake build} and covered by the audit. A reader can check that the formal statements say what the text says by reading that one short file. The one-vector floor and the $e$-means training theorems are not restated there, because their signatures are long.
-
-\paragraph{Modeling choices.} The Lean kernel certifies that each proof establishes its stated theorem; whether the statement matches the claim in the text is a separate question. These are the places where the formal statements fix details that the text leaves informal.
-\begin{itemize}
-\item \emph{Arithmetic.} All geometry is over $\R$. Floating-point rounding is not modeled; the float32 failure of the planar queries (\S\ref{sec:planar}) is measured, not proved.
-\item \emph{Work.} Work counts routing scores plus scanned vectors, read off the actual set of probed lists. Time, memory traffic and compressed codes are not modeled.
-\item \emph{Success.} Recall@1 means the probed lists contain the unique nearest neighbor; the work ratios are at full recall over the stated queries. The stopping lower bounds are for top-1.
-\item \emph{Stopping metadata.} A stopping rule is exact on a class of databases: those with the given means and exact (attained) radii, optionally with Voronoi membership and distinct points. A rule that knows less is exact on a larger class, so the lower bounds cover it. Proposition~\ref{prop:oracle} is proved for any index under stated rank hypotheses, and instantiated on the cosine-gap index with explicit easy and hard queries.
-\item \emph{Ties.} Ranks use a query-independent strict total order; the tie-inclusive count scans every tied list. Per-query tie-breaking admits no floor (Proposition~\ref{prop:floorvariants}).
-\item \emph{$e$-means.} Theorem~\ref{thm:emeans} is about a real-arithmetic model of the update in Faiss at a pinned commit, with assignment ties broken by choice. That the model matches the code is checked only by the floating-point replays.
-\end{itemize}
-
-This paper describes tag \texttt{v1.2.0} of the repository
-\begin{center}\url{https://github.com/tshasan/centroid-gap}\end{center}
-The version-1.0 measurements (two datasets, $1{,}000$ lists, and the routers and storage fixes we tried on fixed lists), with their scripts, raw outputs and verification record, are archived at its tags \texttt{experiments-v1} and \texttt{experiments-v2}. The seven-dataset benchmark and the stopping suite of Tables~\ref{tab:stopping} and~\ref{tab:heldout} are in the \texttt{benchmarks} directory of \url{https://github.com/tshasan/ivf-tune}.
-
 \paragraph{Where each result is proved.} All names except \lean{Headline.*} are in namespace \lean{IndexRecall}. Stopping results are in \lean{IndexRecall.Stopping}, whichever file holds them.
 
 {\footnotesize
 \setlength{\tabcolsep}{4pt}
-\begin{longtable}{>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{0.32\linewidth}>{\raggedright\arraybackslash}p{0.39\linewidth}}
+\begin{table*}[t]
+\centering
+\caption*{Where each result is proved.}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.32\textwidth}>{\raggedright\arraybackslash}p{0.39\textwidth}}
 \toprule
 Result & File & Main declarations\\
 \midrule
-\endfirsthead
-\toprule
-Result & File & Main declarations\\
-\midrule
-\endhead
 Four-point example & \lean{OneProbe.lean} & \lean{LloydExample.update}, \lean{LloydExample.query_result}\\
 Prop.~\ref{prop:ceiling} & \lean{PlanarIVF.lean} & \lean{FlatScan.balanced_work_cap_sharp}, \lean{FlatScan.sharp_cap_gap}\\
 Thm.~\ref{thm:cosine} & \lean{SphericalIVF.lean}, \lean{ManyQueryIVF.lean} & \lean{SphericalGap.cosine_gap}, \lean{many_query_ivf_gap}\\
@@ -701,6 +668,42 @@ Thm.~\ref{thm:certainty} & \lean{StoppingExact.lean}, \lean{PriceRational.lean},
 Cor.~\ref{cor:randomized} & \lean{StoppingRandomized.lean} & \lean{randomized_price_of_certainty}, \lean{twin_errors_ge}, \lean{Headline.randomized_price_of_certainty}\\
 Headline statements & \lean{Headline.lean} & 20 restatements, e.g.\ \lean{Headline.price_of_certainty}, \lean{Headline.voronoi_region_iff}, \lean{Headline.fixed_vs_perquery}\\
 \bottomrule
-\end{longtable}}
+\end{tabular}
+\end{table*}}
+
+\paragraph{Checking.} The repository pins Lean and Mathlib v4.24.0. From the project root:
+\begin{verbatim}
+lake exe cache get
+lake build
+lake env lean checks/AuditAxioms.lean
+python3 checks/check_ivf_gap.py
+python3 checks/check_stopping.py
+\end{verbatim}
+The audit walks every theorem declaration in the project, including private and Lean-generated ones, and fails on any axiom other than \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, or if a cited theorem is missing. On 25 December 2026 its last line was
+\begin{quote}
+\raggedright\ttfamily\small
+Audited 1817 theorem declarations (949 generated by Lean, 868 others).
+\end{quote}
+An earlier version of the scalar and planar gap modules also built on Lean 4.23.0, 4.25.0 and 4.36.0 (the last after compatibility edits), and the independent Nanoda kernel accepted an export of the two gap results and the ceiling. The price-of-certainty points, centres and radii, including every adversarial database used in the proof, have rational coordinates (\lean{price_of_certainty_rational}); the two Python scripts replay the planar and stopping constructions in exact rational arithmetic. Basic facts about the $k$-means cost and Lloyd's algorithm are also formalized in \texttt{atlas-lean}~\cite{atlaslean}; this development is independent of it.
+
+\paragraph{Headline statements.} The file \lean{IndexRecall/Headline.lean} restates 19 of the paper's results in plain Mathlib terms, with as few project definitions in the statements as possible (the exactness of a stopping rule is spelled out), and proves each in one line from the development; it is built by \texttt{lake build} and covered by the audit. A reader can check that the formal statements say what the text says by reading that one short file. The one-vector floor and the $e$-means training theorems are not restated there, because their signatures are long.
+
+\paragraph{Modeling choices.} The Lean kernel certifies that each proof establishes its stated theorem; whether the statement matches the claim in the text is a separate question. These are the places where the formal statements fix details that the text leaves informal.
+\begin{itemize}
+\item \emph{Arithmetic.} All geometry is over $\R$. Floating-point rounding is not modeled; the float32 failure of the planar queries (\S\ref{sec:planar}) is measured, not proved.
+\item \emph{Work.} Work counts routing scores plus scanned vectors, read off the actual set of probed lists. Time, memory traffic and compressed codes are not modeled.
+\item \emph{Success.} Recall@1 means the probed lists contain the unique nearest neighbor; the work ratios are at full recall over the stated queries. The stopping lower bounds are for top-1.
+\item \emph{Stopping metadata.} A stopping rule is exact on a class of databases: those with the given means and exact (attained) radii, optionally with Voronoi membership and distinct points. A rule that knows less is exact on a larger class, so the lower bounds cover it. Proposition~\ref{prop:oracle} is proved for any index under stated rank hypotheses, and instantiated on the cosine-gap index with explicit easy and hard queries.
+\item \emph{Ties.} Ranks use a query-independent strict total order; the tie-inclusive count scans every tied list. Per-query tie-breaking admits no floor (Proposition~\ref{prop:floorvariants}).
+\item \emph{$e$-means.} Theorem~\ref{thm:emeans} is about a real-arithmetic model of the update in Faiss at a pinned commit, with assignment ties broken by choice. That the model matches the code is checked only by the floating-point replays.
+\end{itemize}
+
+This paper describes tag \texttt{v1.2.0} of the repository
+\begin{center}\url{https://github.com/tshasan/centroid-gap}\end{center}
+The version-1.0 measurements (two datasets, $1{,}000$ lists, and the routers and storage fixes we tried on fixed lists), with their scripts, raw outputs and verification record, are archived at its tags \texttt{experiments-v1} and \texttt{experiments-v2}. The seven-dataset benchmark and the stopping suite of Tables~\ref{tab:stopping} and~\ref{tab:heldout} are in the \texttt{benchmarks} directory of \url{https://github.com/tshasan/ivf-tune}.
+
+
+
+
 
 \end{document}

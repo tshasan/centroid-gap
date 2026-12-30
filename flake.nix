@@ -22,7 +22,25 @@
           };
           # nix develop .#paper, then: cd paper && latexmk -pdf main.tex
           paper = pkgs.mkShell {
-            packages = [ (pkgs.texliveMedium.withPackages (ps: [ ps.pgfplots ])) ];
+            packages = [ (pkgs.texliveMedium.withPackages (ps: [
+              ps.acmart
+              ps.ncctools
+              ps.comment
+              ps.draftwatermark
+              ps.environ
+              ps.framed
+              ps.hyperxmp
+              ps.ifmtarg
+              ps.inconsolata
+              ps.libertine
+              ps.newtx
+              ps.pbalance
+              ps.pgfplots
+              ps.preprint
+              ps.totpages
+              ps.upquote
+              ps.zref
+            ])) ];
           };
         });
     };

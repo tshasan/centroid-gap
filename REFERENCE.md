@@ -1,6 +1,6 @@
 # Reference
 
-What the repository proves and where. Numbers refer to paper v1.1. All Lean names are in namespace `IndexRecall`. For how to check them, see [REPRODUCE.md](REPRODUCE.md); for what they mean, see the [paper](paper/main.pdf).
+What the repository proves and where. Numbers refer to paper v1.2. All Lean names are in namespace `IndexRecall`. For how to check them, see [REPRODUCE.md](REPRODUCE.md); for what they mean, see the [paper](paper/main.pdf).
 
 ## Results
 
@@ -52,7 +52,8 @@ It fails on any axiom other than `propext`, `Classical.choice` and `Quot.sound`,
 
 | Tag | Contents |
 |---|---|
-| `v1.1.0` | This version: paper v1.1, proofs, demo |
+| `v1.2.0` | Original v1.2 release: paper, proofs, demo |
+| `v1.1.0` | Previous release: paper v1.1, proofs, demo |
 | `v1.0.0` | First release, including the `ivf_tune/` version measured in Appendix C |
 | `v1.0` | The commit paper v1.0 names (the parent of `v1.0.0`); kept because that PDF cites it |
 | `experiments-v1` | Scripts, raw outputs and verification record of the version-1.0 tables |

@@ -1,0 +1,366 @@
+\documentclass[sigconf,natbib=true,anonymous=true,nonacm=true]{acmart}
+\settopmatter{printacmref=false}
+% nonacm suppresses publication metadata only; the sigconf layout is unchanged.
+
+% SIGIR 2027 Short Paper: 4 pages + references.
+% Budget: Introduction 0.75p; Model and Main Theorem 0.75p;
+% Construction/Proof Intuition 0.75p; Measurements 1.25p;
+% Related Work + Limitations/Reproducibility + Conclusion 0.5p combined.
+% One central table or figure at most. Leave secondary routing, the 10M
+% timing detail, and extra results out of the Short. Stop at the
+% exact-stopping contribution, not when the space is full.
+
+\usepackage{amsmath,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\work}{\operatorname{work}}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{The Price of Exactness in IVF Search: Exact Early Termination Can Cost a Full Scan}
+
+% The author list is intentionally omitted for double-anonymous review.
+% Enter the final author list in OpenReview before the abstract deadline.
+% Do not add identifying repository links or PDF metadata to this submission.
+
+\begin{document}
+
+\begin{abstract}
+IVF indexes usually open a fixed number of lists per query. Can an exact per-query stopping rule built from list metadata always be cheap? We give an explicit finite worst-case construction: for every $k\ge3$, there are $k^2$ points in $\R^k$ on which every deterministic exact rule---even with exact list means, exact radii, exact Voronoi membership, and any adaptive list order---must open all $k$ lists while an oracle opens one, a work ratio against the one-list oracle of $(1+\sqrt N)/2$. The proofs are machine-checked in Lean~4. On seven public benchmarks (240k--1.13M stored vectors), exact stops saved essentially no work over a recall-$1.0$ full scan on five of the seven datasets; DEEP saved about one sixth and SIFT about one half, with scans spanning 46--100\% of stored vectors. Meanwhile, the uncertified patience rule of Busolin et al.\ saved 6.1--25.5\% of work at a 95\% recall@10 target. This is a worst-case result, not a claim that every index is slow. It bounds what exact stopping can achieve on this metadata and leaves richer metadata and probabilistic guarantees open.
+\end{abstract}
+
+\ccsdesc[500]{Information systems~Retrieval effectiveness}
+\ccsdesc[300]{Information systems~Retrieval efficiency}
+\keywords{approximate nearest neighbor search, inverted file index, early termination, worst-case analysis, formal verification}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+% Target: 0.75 page. Problem -> finite IVF result -> evidence -> impact -> scope.
+% Put the Pestov distinction and the concrete designer implication on page 1.
+% Keep exactly one contribution; do not preview secondary routing results.
+
+An IVF index partitions a database of $N$ vectors into $k$ lists, usually by
+$k$-means, and scores a query against each list centroid before scanning the
+best lists exhaustively~\cite{jegou2011pq,douze2024faiss}. In Faiss and similar
+systems the probe count $p$ is chosen once per index, so every query pays for
+the same number of lists. A per-query stopping rule built from the list
+metadata an IVF index already stores---means, radii, list sizes---promises to
+avoid that waste. We ask a narrow question: can such a rule be exact, returning
+the true nearest neighbours on every database, and still be cheap?
+
+In the worst case, no. For every $k\ge3$ we construct $k^2$ points in $\R^k$,
+split into $k$ lists, whose exact means and exact radii are known and in which
+every point lies in its own centroid's Voronoi cell. On this instance every
+deterministic exact rule must open all $k$ lists, even when it knows the exact
+means, the exact radii and the Voronoi membership, and may choose the order
+adaptively. A one-list oracle that knows where the answer lies opens one. The
+resulting work ratio is $(1+\sqrt N)/2$. The construction and its proofs are
+machine-checked in Lean~4.
+
+This is not a claim that exact-search hardness is new. Pestov's
+$\Omega(n^{1/4})$ bound is asymptotic and average-case for metric
+trees~\cite{pestov2013metric}; ours is an explicit finite worst-case IVF
+instance with an exact constant, for a declared metadata class.
+
+The measurements locate the same boundary on real indexes. On seven public
+benchmarks with 240k--1.13M stored vectors, exact stopping rules reach recall
+$1.0$ but scan 46--100\% of the stored vectors. Against a recall-$1.0$ full
+scan, five of the seven datasets save essentially no work; DEEP saves about one
+sixth and SIFT about one half. The uncertified patience rule of Busolin et
+al.~\cite{busolin2024earlyexit}, which stops after a tuned number of lists
+without a change in the running top 10, saves 6.1--25.5\% of work at a 95\%
+recall@10 target, but carries no certificate.
+
+The boundary is the contribution's practical value. It tells a designer when an
+exact stopping rule needs richer metadata or a probabilistic guarantee rather
+than more tuning of the same list summaries. It is a worst-case statement: it
+does not say that every real index is slow, and it does not cover richer
+metadata such as the per-subspace code bounds used by
+snapvec~\cite{snapvec2026earlystop}. Those remain open, as do distributional
+guarantees.
+
+\section{Model and Main Theorem}\label{sec:model}
+
+\paragraph{Index and work.}
+A database of $N=k^2$ distinct vectors is partitioned into $k$ balanced lists
+$C_1,\dots,C_k$, each of size $k$. A search for a query $q$ opens a set
+$S\subseteq\{1,\dots,k\}$ of lists and scans their points. Its \emph{work}
+counts every routing score and every scanned vector:
+\begin{equation}
+\work(S)=k+\sum_{j\in S}|C_j|.
+\label{eq:work}
+\end{equation}
+A full scan opens all $k$ lists at work $k+k^2=k+N$; scanning one list costs
+$2k$. The full-scan-to-one-list ratio is $(k+1)/2=(1+\sqrt N)/2$. At $k=\sqrt N$, the $k$ routing
+scores and the $k$ points per list are equal.
+
+\paragraph{Metadata and exact stopping.}
+Before a list is opened, the rule is given the exact mean $c_j$ of each list, its
+exact radius $\rho_j$ (the maximum of $\|x-c_j\|$ over $x\in C_j$), the list
+sizes, and the Voronoi membership of every point: $x\in C_j$ implies
+$\|x-c_j\|\le\|x-c_i\|$ for all $i$. Opening list $j$ reveals its points and
+their distances to $q$. Call the set of all databases with these declared means,
+radii, list sizes, distinct points, and Voronoi membership the \emph{metadata
+class}. A deterministic rule chooses the next list, or stops, as a function of
+$q$, this metadata, and the points revealed so far; it may open lists in any
+adaptive order. It returns a closest opened point and is \emph{exact} on the
+metadata class if, whenever it stops with opened set $S$, the returned point is
+a nearest neighbor of $q$ in every database of the class that agrees with the
+revealed points on $S$, and it stops on every database in the class. The stopping decision is likewise a function of those
+points, so it stops at the same $S$ on any two databases in the class that agree
+on $S$. For top-$n$, read ``a closest opened point'' as ``the $n$ closest opened
+points'' and ``nearest neighbor'' as ``the true top-$n$''. Beyond the query,
+the rule knows only the declared metadata and the coordinates of opened points.
+
+\paragraph{One-list oracle.}
+A \emph{one-list oracle} is told a list containing a nearest neighbor and opens
+only that list. It is not a real router; it is the one-list baseline, at work
+$2k$.
+
+\begin{theorem}[Price of certainty]\label{thm:certainty}
+For every $k\ge3$ there are $N=k^2$ distinct points in $\R^k$, partitioned into
+$k$ lists of $k$ points with exact means $c_j$, exact radii $\rho_j$, and every
+point in its own Voronoi cell, such that, for the query $q=0$:
+\begin{enumerate}
+\item the one-list oracle opens list $C_1$, which contains a nearest neighbor of
+  $q$, at work $2k$;
+\item every deterministic rule that is exact on the metadata class for this
+  construction opens all $k$ lists on this database, at work $k+k^2$,
+  whatever adaptive order it uses;
+\item hence the work ratio of every such rule to the oracle is
+  $(k+k^2)/(2k)=(k+1)/2=(1+\sqrt N)/2$.
+\end{enumerate}
+The same instance covers top-$n$ for $1\le n\le k-1$: $C_1$ contains a true
+top-$n$, and every rule exact for top-$n$ on the metadata class opens all $k$
+lists. The construction lives in dimension $k=\sqrt N$. The bound is worst-case:
+one database per $k$, not an average over queries or databases.
+\end{theorem}
+
+\section{Construction and Proof Intuition}\label{sec:construction}
+
+\paragraph{The instance.}
+Work in $\R^k$ with orthonormal basis $e_1,\dots,e_k$ and query $q=0$. Put
+$c_1=0$ and $c_j=2e_j$ for $j\ge2$; the minimum centroid distance is $2$, so
+the inradius (half that distance) is $1$. Each list has $k$ points. List $C_1$
+lies on the line $\R e_1$:
+\[
+C_1=\{-\rho_1e_1\}\cup\{(\tfrac{11}{10}+\tfrac{t}{100k})e_1:1\le t<k\},
+\qquad
+\rho_1=\sum_{t=1}^{k-1}(\tfrac{11}{10}+\tfrac{t}{100k}),
+\]
+so the coefficients sum to zero (mean $c_1=0$), $-\rho_1e_1$ attains the radius,
+and the smallest norm is $11/10+1/(100k)<6/5$. Every point of $C_1$ is closer
+to $0$ than to any $2e_j$. For $j\ge2$, $C_j$ holds $3.01e_j$ and the $k-1$
+points $(2-\tfrac{1.01}{k-1})e_j+\delta_te_1$, with
+$\delta_t=(t-k/2)/(100k)$. The $e_j$ coefficients sum to $2k$ and the offsets to
+zero, so the mean is $2e_j$; $3.01e_j$ attains the radius $1.01$ and is farther
+from every other centroid than from $2e_j$, while the remaining points lie
+within the inradius $1$ of $2e_j$. The unit ball about a centroid lies in its
+cell. All points are therefore in their own Voronoi cells and distinct, with
+rational coordinates.
+
+\paragraph{The twins.}
+For each $j\ge2$, the twin $D_j$ keeps every list except $C_j$ and replaces
+$C_j$ by
+\[
+C_j'=\{1.01e_j,\,3.01e_j\}\cup
+\{(2-\tfrac{0.02}{k-2})e_j+\delta'_te_1:2\le t<k\},
+\]
+where $\delta'_t=(t-(k+1)/2)/(100k)$. The coefficients sum to $2k$ and the
+offsets to zero, so the mean is still $2e_j$. The point $3.01e_j$ still attains
+the radius $1.01$ and stays closer to $2e_j$ than to any other centroid;
+$1.01e_j$ and the balancing points lie within the inradius of $2e_j$. Thus $D$
+and $D_j$ have the same means, radii, list sizes, and Voronoi membership, both
+have distinct points, and they agree on every list other than $C_j$. On $D$,
+the answer is $(11/10+1/(100k))e_1\in C_1$: every point outside $C_1$ has norm
+$>6/5$, and the other points of $C_1$ are farther. On $D_j$, the answer is
+$1.01e_j\in C_j$: every point outside $C_j$ has norm at least $11/10$, and the
+other points of $C_j'$ are farther.
+
+\paragraph{Why every list must open.}
+Let a deterministic exact rule stop on $D$ with a list $j$ unopened. If $j=1$,
+it has already missed the answer on $D$. If $j\ge2$, the twin $D_j$ is
+consistent with everything the rule has seen: it has opened the same lists,
+seen the same points, and received the same metadata. Its adaptive choices,
+stopping set, and returned point are therefore identical on $D$ and $D_j$. On
+$D_j$ that point is not the answer, because $1.01e_j$ lies in the unopened
+$C_j$ and every opened point is farther. Hence every exact deterministic rule
+opens all $k$ lists, at work $k+k^2$, whatever order it chooses. This is an
+indistinguishability argument between twins, not a dimension or concentration
+argument: the rule is missing a list, not a tighter bound.
+
+\paragraph{The oracle sets the denominator.}
+The one-list oracle is told a list containing an answer and opens only it, at
+work $2k$. No deployable router is given that list, so the oracle is a baseline,
+not a stopping rule. Every exact rule pays $k+k^2$, so the ratio is
+$(k+k^2)/(2k)=(k+1)/2=(1+\sqrt N)/2$. The same twins cover top-$n$ for
+$1\le n\le k-1$: on $D_j$, $1.01e_j$ belongs to every true top-$n$, and on $D$
+the $n$ nearest points lie in $C_1$, so the same argument forces all $k$ lists.
+
+\section{Measurements}\label{sec:experiments}
+
+\paragraph{Setup.}
+We evaluate on seven public benchmarks: Text-to-Image, DEEP, Turing and
+SpaceV (1,000,000 each), SIFT (950,000), GloVe-100
+(1,133,514) and NYTimes-256 (240,000). Each index is a CPU Faiss
+IVF-Flat with $1{,}024$ lists, built with three $k$-means seeds. Every
+dataset has 10,000 held-out test queries, disjoint from the fit queries.
+\emph{Work} counts all $1{,}024$ routing scores plus every scanned vector.
+Exact safe stops use the list means and radii with Voronoi/cap bounds and
+are required to return distance-level recall $1.0$; we report the best or
+tied-best of four variants (ball or Voronoi/cap bounds, with prefix or skip),
+averaged over the three index seeds. We use a
+variant of Busolin et al.'s patience rule~\cite{busolin2024earlyexit}: stop after $p$ lists with no change in the running top 10,
+in centroid order and with no per-list bias. Its integer parameter is
+tuned on the check slice and run once on test, so the table is
+\emph{deployed}, not an equal-recall interpolation: test recall is
+0.947--0.951 for a 95\% target, and work is compared with the fixed
+centroid probe count at the recall each seed reached.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Exact safe stopping and deployed patience on seven public
+benchmarks (mean of three index seeds; $1{,}024$ lists; 10,000 held-out
+queries). Exact scan is the share of stored vectors scanned at recall
+$1.0$ by the best or tied-best of four exact variants on every dataset;
+work also counts the $1{,}024$ routing
+scores, so a full scan is the recall-$1.0$ baseline. Patience is
+deployed: its parameter is tuned on the check slice, run once on test,
+and compared with the fixed centroid probe count at the recall reached
+(test recall 0.947--0.951 for the 95\% target); it is not an equal-recall
+interpolation.}
+\label{tab:measurements}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Dataset & Base vectors & Exact scan & Patience saved \\
+ & & at recall $1.0$ (\%) & at 95\% target (\%) \\
+\midrule
+Text-to-Image & 1,000,000 & 100.0 & 14.2 \\
+DEEP & 1,000,000 & 82.3 & 16.6 \\
+Turing & 1,000,000 & $\approx$100.0 & 6.1 \\
+SpaceV & 1,000,000 & 99.7 & 14.3 \\
+SIFT & 950,000 & 45.9 & 11.3 \\
+GloVe-100 & 1,133,514 & $\approx$100.0 & 25.5 \\
+NYTimes-256 & 240,000 & 99.1 & 25.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At recall $1.0$ the exact stops scan $100.0\%$ of stored vectors on
+Text-to-Image, approximately $100.0\%$ on Turing and GloVe, $99.7\%$ on SpaceV and $99.1\%$ on
+NYTimes; DEEP scans $82.3\%$ and SIFT $45.9\%$ (Table~\ref{tab:measurements}).
+Against a full scan, the first five save at most $0.9\%$ of work
+(NYTimes $0.9\%$, SpaceV $0.3\%$, the other three at most $0.04\%$),
+while DEEP saves $17.7\%$ (about one sixth) and SIFT $54.0\%$ (about one
+half). The exact rules reach distance-level recall $1.0$, but on five of seven datasets
+they buy it by scanning essentially everything.
+
+The $46$--$100\%$ span is not a uniform $54\%$ saving: $54\%$ is SIFT's
+own result, DEEP's own saving is $18\%$, and the other five save at most
+$1\%$. A uniform reading would mistake the best dataset for the typical one.
+For reference, against the fixed 95\% probe count---a lower-recall
+baseline---the best exact variant costs $+233\%$ to $+4{,}062\%$ more work;
+this is not an equal-recall comparison and we do not use it as a saving
+estimate.
+
+Patience is the contrast. Deployed at a 95\% target it saves
+6.1--25.5\% of work (Table~\ref{tab:measurements}), whereas the test-set per-query oracle saves
+52.3--77.1\% when interpolated to exactly $0.95$ recall@10. The oracle is a nondeployable ceiling: it chooses each
+query's probe count using the test truth. The measurements therefore
+separate exactness from uncertified adaptivity: exact stopping on this metadata is
+safe but scans $46$--$100\%$ of stored vectors, while an uncertified rule
+claims a modest part of the oracle's headroom. The worst-case
+construction says exactness cannot guarantee that part on every index; it
+does not say the uncertified rule is safe.
+
+All values are re-read from cached runs; no benchmark was rerun. The
+anonymous artifact will contain per-seed results and the bootstrap intervals recorded with each run,
+the exact base commit and dirty-tree flag for each run, and the Lean
+proofs and witnesses.
+
+\section{Related Work}\label{sec:related}
+
+\paragraph{Exact pruning and lower bounds.}
+Exact nearest-neighbor search has long used distance bounds to avoid reading
+every point: branch-and-bound $k$-NN, ball trees, and M-trees prune with bounds
+in a hierarchy, and optimal multi-step search uses a lower-bound
+filter~\cite{fukunaga1975,omohundro1989,ciaccia1997mtree,seidl1998}. Such
+bounds certify a candidate against a tree region or a lower-bound filter. Our
+adversary instead gives two databases with identical IVF list summaries and
+different answers, so an exact rule cannot certify without opening the
+differing list. Pestov's $\Omega(n^{1/4})$ bound for hierarchical metric trees
+is the closest result in kind~\cite{pestov2013metric}: it is asymptotic and
+average-case over random data and queries as the intrinsic dimension grows,
+whereas ours is a finite worst-case IVF instance with an exact constant,
+$(1+\sqrt N)/2$, for deterministic adaptive rules on declared list metadata.
+Neither model subsumes the other.
+
+\paragraph{Adaptive stopping.}
+LAET learns a per-query stopping point from query difficulty~\cite{li2020laet};
+DARTH predicts recall online and Quake estimates it from cap
+probabilities~\cite{chatzakis2025darth,mohoney2025quake}; Busolin et al.'s
+patience rule stops after a tuned number of lists without a change in the
+running top 10~\cite{busolin2024earlyexit}. These rules are empirical or
+statistical; their guarantees, where stated, are probabilistic, and none is
+exact on every database. Our result is complementary: it bounds exact rules on the
+metadata these systems already keep, so it does not contradict their measured
+gains, but it explains why an exact rule on the same summaries cannot match an
+uncertified stopper on every index. QASP's distributional bound on fixed-probing probe-count error (its
+Theorem~5) is likewise complementary: it constrains error under a query
+distribution, not exact work on a worst-case instance~\cite{ferhatosmanoglu2026qasp}.
+
+\section{Limitations and Reproducibility}\label{sec:limitations}
+
+\paragraph{Scope.}
+The lower bound is worst-case: one database per $k$, in dimension $k=\sqrt N$,
+and it covers only the declared metadata class (means, radii, list sizes, and
+Voronoi membership). It is not an average-case guarantee, does not say that
+every real index is slow, and does not extend to richer code-level bounds or
+other metadata. The measured exact rules use ball, cap, and Voronoi bounds; their
+implementation is not formally verified, and the Lean development covers the
+theorems, not the benchmark code.
+
+\paragraph{Protocol.}
+All measurements are CPU Faiss IVF-Flat with $1{,}024$ lists, three index
+seeds, seven public datasets, and 10,000 held-out queries; exact rules are
+read at recall $1.0$ and patience at a 95\% recall@10 target. Work counts
+routing scores and scanned vectors; it is not wall-clock time, latency, or a
+production deployment. Patience is tuned on the check slice
+and run once on test. We re-read cached results rather than rerunning
+benchmarks, and each run records its exact base commit and dirty-tree flag.
+
+\paragraph{Artifact.}
+An anonymous artifact will contain the Lean proofs and standard-axiom audit,
+the Python witnesses, per-seed results, bootstrap intervals, and reproduction
+instructions.
+% TODO(owner): insert the anonymous artifact URL here before camera-ready; do
+% not add it to the review PDF.
+
+\section{Conclusion}\label{sec:conclusion}
+An exact stopping rule on the list metadata IVF indexes already keep cannot be
+cheap on every database: the finite worst-case instance forces every list open,
+and the measurements locate the same boundary on seven public benchmarks.
+Uncertified adaptive rules recover part of the per-query headroom but carry no
+certificate, while probabilistic guarantees and richer metadata remain open.
+The design question is therefore which additional information or weaker
+guarantee is worth buying, not how to tune the same summaries further.
+
+% Complete the exact disclosure before submission under the SIGIR 2027 policy.
+% Name each generative-AI tool and how it was used; no AI tool is an author.
+% \section*{AI Assistance Disclosure}
+% [Author-reviewed disclosure to be inserted here.]
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{../../paper/refs}
+
+\end{document}

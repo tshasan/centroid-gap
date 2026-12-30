@@ -43,7 +43,7 @@ CI runs all of these on every push (`.github/workflows/check.yml`). Appendix B m
 
 ## Measurements (Section 5)
 
-The experiments live in the [ivf-tune](https://github.com/tshasan/ivf-tune) repository; its `benchmarks/README.md` is the full guide. From a clone at `v0.2.0`:
+The experiments live in the [ivf-tune](https://github.com/tshasan/ivf-tune) repository; its `benchmarks/README.md` is the full guide. From a clone at `v0.3.0`:
 
 | Paper | Command | Output |
 |---|---|---|
@@ -56,7 +56,7 @@ The experiments live in the [ivf-tune](https://github.com/tshasan/ivf-tune) repo
 | Constructions on real Faiss (Section 5.1) | `uv run --group bench python benchmarks/hard_instances.py` | `benchmarks/results/hard-instances.md` |
 | 10M check, SQ8 and PQ4 (Section 5.4) | see `benchmarks/README.md`, "10M, timed" | `benchmarks/results/impact-t2i-10M-sq8.md`, `impact-t2i-10M-pq4.md` |
 
-<!-- TODO(owner): the new rows need the ivf-tune release that contains these scripts; the table header still says v0.2.0. -->
+The commands use the v0.3.0 analysis scripts. The cached outputs themselves come from several ivf-tune states: files that predate provenance blocks are catalogued in `benchmarks/results/provenance/legacy.json` as base commit `7b6d369` (v0.2.0) with an uncommitted tree, and later files record base commits `7b6d369`, `81d4578` or `ec4cd0f`, also with dirty-tree flags. The v0.3.0 pin identifies the scripts needed to reproduce the analysis; it does not mean every cached result was produced by v0.3.0. Re-running an affected analysis with the pinned scripts is enough; do not launch a new benchmark campaign.
 
 On a 12-thread desktop, `run.py` takes about an hour and `stopping.py` about 7 minutes. Measured stage times for the rest: the reanalyses under a minute, the learned budgets about 6 minutes, the temperature grid about 16 minutes, the hard instances seconds, the 1M timing about 20 minutes (1 thread) and 25 minutes (12 threads) including idle-guard waits, each 10M SQ8 timing session about 18 minutes (three sessions), the 10M batch-1 latency about 7 minutes and the PQ4 session about 30 minutes. Timing needs an idle machine: the scripts wait for a low load average and record other processes' CPU per repeat.
 
